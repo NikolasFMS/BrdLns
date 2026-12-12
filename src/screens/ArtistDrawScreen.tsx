@@ -396,7 +396,13 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
 
       {/* Center Square Canvas OR Paper Photo Capture Slot */}
       <div className="flex-1 min-h-0 lg:col-span-7 lg:order-1 flex items-center justify-center relative">
-        <div className="relative w-full max-w-[min(92vw,calc(100dvh-262px))] sm:max-w-[min(86vw,calc(100dvh-276px))] lg:max-w-[min(510px,calc(100dvh-132px))]">
+        <div
+          className={`relative w-full ${
+            isPaperMode && photoDataUrl
+              ? 'max-w-[min(90vw,calc(100dvh-348px))] sm:max-w-[min(82vw,calc(100dvh-360px))] lg:max-w-[min(450px,calc(100dvh-220px))]'
+              : 'max-w-[min(92vw,calc(100dvh-262px))] sm:max-w-[min(86vw,calc(100dvh-276px))] lg:max-w-[min(510px,calc(100dvh-132px))]'
+          }`}
+        >
           {isPaperMode ? (
             <PaperPhotoCapture
               language={language}
