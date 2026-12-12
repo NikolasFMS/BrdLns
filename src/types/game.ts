@@ -32,6 +32,7 @@ export interface SheetLayer {
   lines?: StraightSegment[]; // 1 or 2 straight lines
   curve?: Point[]; // 1 validated smooth curve
   photoDataUrl?: string; // Extracted transparent dark-line PNG from real paper
+  photoStoredInDb?: boolean; // True when binary photo is persisted in IndexedDB
 }
 
 export interface CompletedRound {

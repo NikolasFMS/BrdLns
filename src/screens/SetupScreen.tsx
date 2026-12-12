@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Play, Users } from 'lucide-react';
+import { ArrowLeft, Play, Shuffle, Users } from 'lucide-react';
+import { motion } from 'motion/react';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { Language } from '../types/game';
 import { hapticsEngine } from '../utils/haptics';
@@ -32,6 +33,19 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     soundEngine.playTap();
     hapticsEngine.tap();
     setCount(next);
+  };
+
+  const handleShuffle = () => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setNames((prev) => {
+      const active = prev.slice(0, count);
+      for (let i = active.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [active[i], active[j]] = [active[j], active[i]];
+      }
+      return [...active, ...prev.slice(count)];
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -75,25 +89,45 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 key={n}
                 type="button"
                 onClick={() => handleCountChange(n)}
-                className={`min-h-[44px] rounded-xl font-mono-num text-base font-bold transition active:scale-95 ${
+                className={`relative min-h-[44px] rounded-xl font-mono-num text-base font-bold transition-colors active:scale-95 ${
                   count === n
-                    ? 'bg-[#F4B93B] text-[#131A1E] shadow-sm'
+                    ? 'text-[#131A1E]'
                     : 'bg-[#0F3544]/6 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] hover:bg-[#0F3544]/12 dark:hover:bg-white/12'
                 }`}
               >
-                {n}
+                {count === n && (
+                  <motion.span
+                    layoutId="setup-player-count"
+                    transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                    className="absolute inset-0 rounded-xl bg-[#F4B93B] shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{n}</span>
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Player Names — Single vertical column with larger readable inputs */}
+      {/* Player Names — Single vertical column with shuffle button */}
       <div className="flex-1 min-h-0 cardboard-panel rounded-2xl p-3.5 sm:p-4 flex flex-col">
-        <p className="shrink-0 text-xs font-semibold opacity-70 mb-2.5 text-[#0F3544] dark:text-[#F1ECE1]">
-          {t.playerNames}
-        </p>
-        <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 flex flex-col gap-2.5">
+        <div className="shrink-0 flex items-center justify-between gap-2 mb-2.5">
+          <p className="text-xs font-semibold opacity-70 text-[#0F3544] dark:text-[#F1ECE1]">
+            {t.playerNames}
+          </p>
+          <button
+            type="button"
+            onClick={handleShuffle}
+            aria-label={t.shufflePlayers}
+            title={t.shufflePlayers}
+            className="min-h-[30px] px-2.5 rounded-lg text-xs font-semibold text-[#1898AA] dark:text-[#6EE0F0] hover:bg-[#1898AA]/10 inline-flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
+          >
+            <Shuffle className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.shufflePlayers}</span>
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 flex flex-col gap-2">
           {Array.from({ length: count }, (_, idx) => (
             <label key={idx} className="relative flex items-center shrink-0">
               <span className="absolute left-3 w-7 h-7 rounded-full bg-[#1898AA]/18 text-[#0F3544] dark:text-[#6EE0F0] font-mono-num text-xs font-bold flex items-center justify-center pointer-events-none">
@@ -109,7 +143,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   setNames(copy);
                 }}
                 placeholder={`${t.playerDefault} ${idx + 1}`}
-                className="w-full min-h-[48px] sm:min-h-[52px] pl-12 pr-3.5 rounded-xl bg-[#EFEBE2]/75 dark:bg-black/30 border border-[#0F3544]/14 dark:border-white/12 text-base font-semibold text-[#0F3544] dark:text-[#F1ECE1] placeholder:font-normal placeholder:text-[#0F3544]/40 dark:placeholder:text-[#F1ECE1]/35 focus:outline-none focus:border-[#1898AA]"
+                className="w-full min-h-[46px] sm:min-h-[50px] pl-12 pr-3.5 rounded-xl bg-[#EFEBE2]/75 dark:bg-black/30 border border-[#0F3544]/14 dark:border-white/12 text-base font-semibold text-[#0F3544] dark:text-[#F1ECE1] placeholder:font-normal placeholder:text-[#0F3544]/40 dark:placeholder:text-[#F1ECE1]/35 focus:outline-none focus:border-[#1898AA]"
               />
             </label>
           ))}
@@ -120,9 +154,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       <div className="shrink-0">
         <button
           type="submit"
-          className="w-full min-h-[52px] rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] text-[#131A1E] font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition"
+          className="w-full min-h-[52px] rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] text-[#131A1E] font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition whitespace-nowrap"
         >
-          <Play className="w-5 h-5 fill-current" />
+          <Play className="w-5 h-5 fill-current shrink-0" />
           <span>{t.startMatch}</span>
         </button>
       </div>

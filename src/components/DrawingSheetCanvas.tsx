@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Eye } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { DrawMode, Point, SheetLayer, StraightSegment } from '../types/game';
+import { drawSmoothCurve, drawStraightSegment, STROKE_WIDTH } from '../utils/canvasRenderer';
 import {
   CANVAS_SIZE,
   validateCurve,
   validateStraightLine,
   type ValidationErrorCode,
 } from '../utils/geometry';
-import { drawSmoothCurve, drawStraightSegment, STROKE_WIDTH } from '../utils/canvasRenderer';
 import { hapticsEngine } from '../utils/haptics';
 import { soundEngine } from '../utils/sound';
 import { EaselCanvas } from './EaselCanvas';
@@ -20,6 +22,7 @@ interface DrawingSheetCanvasProps {
   easelLayers: SheetLayer[];
   peekPhase: PeekVisualPhase;
   peekingBannerText: string;
+  peekTransitionText?: string;
   onLinesChange: (lines: StraightSegment[]) => void;
   onCurveChange: (curve: Point[] | null) => void;
   onValidationError: (code: ValidationErrorCode) => void;
@@ -32,6 +35,7 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
   easelLayers,
   peekPhase,
   peekingBannerText,
+  peekTransitionText = '',
   onLinesChange,
   onCurveChange,
   onValidationError,
@@ -41,15 +45,25 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
   const activePointerIdRef = useRef<number | null>(null);
   const draftLineRef = useRef<StraightSegment | null>(null);
   const draftCurveRef = useRef<Point[]>([]);
+  const errorFlashTimerRef = useRef<number | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
 
   const [errorFlashStroke, setErrorFlashStroke] = useState<{
     type: DrawMode;
     line?: StraightSegment;
     curve?: Point[];
+    errorPoint?: Point;
   } | null>(null);
   const [shaking, setShaking] = useState(false);
 
   const isSheetInteractive = peekPhase === 'sheet';
+
+  useEffect(() => {
+    return () => {
+      if (errorFlashTimerRef.current) window.clearTimeout(errorFlashTimerRef.current);
+      if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
 
   const getLogicalPoint = useCallback((e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const canvas = canvasRef.current;
@@ -73,7 +87,7 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
 
     // Subtle registration marks & faint center dot on blank acrylic sheet
     ctx.save();
-    ctx.strokeStyle = 'rgba(24, 152, 170, 0.16)';
+    ctx.strokeStyle = 'rgba(24, 152, 170, 0.17)';
     ctx.lineWidth = 3;
     const m = 34;
     const len = 30;
@@ -91,7 +105,7 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
       ctx.stroke();
     }
 
-    ctx.fillStyle = 'rgba(24, 152, 170, 0.16)';
+    ctx.fillStyle = 'rgba(24, 152, 170, 0.17)';
     ctx.beginPath();
     ctx.arc(CANVAS_SIZE / 2, CANVAS_SIZE / 2, 5, 0, Math.PI * 2);
     ctx.fill();
@@ -134,15 +148,20 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
   }, [redraw]);
 
   const triggerErrorFeedback = useCallback(
-    (code: ValidationErrorCode, flash: { type: DrawMode; line?: StraightSegment; curve?: Point[] }) => {
+    (
+      code: ValidationErrorCode,
+      flash: { type: DrawMode; line?: StraightSegment; curve?: Point[]; errorPoint?: Point }
+    ) => {
       soundEngine.playError();
       hapticsEngine.error();
       onValidationError(code);
       setErrorFlashStroke(flash);
       setShaking(true);
 
-      window.setTimeout(() => setShaking(false), 300);
-      window.setTimeout(() => setErrorFlashStroke(null), 460);
+      if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+      if (errorFlashTimerRef.current) window.clearTimeout(errorFlashTimerRef.current);
+      shakeTimerRef.current = window.setTimeout(() => setShaking(false), 300);
+      errorFlashTimerRef.current = window.setTimeout(() => setErrorFlashStroke(null), 780);
     },
     [onValidationError]
   );
@@ -211,8 +230,17 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
       const seg = draftLineRef.current;
       draftLineRef.current = null;
       const result = validateStraightLine(seg);
+      if (result.ignoreTap) {
+        // Silently ignore accidental taps without jarring error buzz
+        redraw();
+        return;
+      }
       if (!result.valid && result.error) {
-        triggerErrorFeedback(result.error, { type: 'straight', line: seg });
+        triggerErrorFeedback(result.error, {
+          type: 'straight',
+          line: seg,
+          errorPoint: result.errorPoint,
+        });
       } else {
         soundEngine.playStrokeCommit();
         hapticsEngine.commit();
@@ -223,7 +251,11 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
       draftCurveRef.current = [];
       const result = validateCurve(pts);
       if (!result.valid && result.error) {
-        triggerErrorFeedback(result.error, { type: 'curve', curve: pts });
+        triggerErrorFeedback(result.error, {
+          type: 'curve',
+          curve: pts,
+          errorPoint: result.errorPoint,
+        });
       } else if (result.points) {
         soundEngine.playStrokeCommit();
         hapticsEngine.commit();
@@ -235,7 +267,7 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
 
   return (
     <div className={`relative w-full aspect-square ${shaking ? 'animate-shake' : ''}`}>
-      {/* Active transparent plastic drawing sheet: dissolves smoothly away with vertical drift so it NEVER overlaps the easel */}
+      {/* Active transparent plastic drawing sheet: dissolves smoothly away so it NEVER overlaps the easel */}
       <div
         className={`absolute inset-0 rounded-2xl overflow-hidden acrylic-sheet transition-[opacity,transform,filter] duration-300 ease-out ${
           peekPhase === 'sheet'
@@ -253,11 +285,56 @@ export const DrawingSheetCanvas: React.FC<DrawingSheetCanvasProps> = ({
           onPointerCancel={finishStroke}
           className="w-full h-full block canvas-lock cursor-crosshair"
         />
+
+        {/* Pinpoint visual marker showing exact spot where curve/line violated rules */}
+        <AnimatePresence>
+          {errorFlashStroke?.errorPoint && (
+            <motion.div
+              key={`${errorFlashStroke.errorPoint.x}-${errorFlashStroke.errorPoint.y}`}
+              initial={{ opacity: 0, scale: 0.4 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 1.35 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              aria-hidden="true"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: `${(errorFlashStroke.errorPoint.x / CANVAS_SIZE) * 100}%`,
+                top: `${(errorFlashStroke.errorPoint.y / CANVAS_SIZE) * 100}%`,
+              }}
+            >
+              <motion.span
+                initial={{ scale: 0.6, opacity: 0.9 }}
+                animate={{ scale: 1.9, opacity: 0 }}
+                transition={{ duration: 0.65, ease: 'easeOut' }}
+                className="block w-9 h-9 rounded-full border-2 border-[#E11D48]"
+              />
+              <span className="absolute inset-0 m-auto w-3.5 h-3.5 rounded-full bg-[#E11D48] ring-3 ring-white shadow-md" />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Hold-to-Peek Easel layer: emerges only AFTER blank delay with subtle drift & dissolve to break visual persistence */}
+      {/* Intentional Frosted Transition Cue during the anti-flicker blank beat */}
+      <AnimatePresence>
+        {peekPhase === 'blank' && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={{ duration: 0.14 }}
+            className="pointer-events-none absolute inset-0 rounded-2xl border border-[#0F3544]/14 dark:border-white/12 bg-[#FBF9F4]/60 dark:bg-[#1B252B]/70 backdrop-blur-xs flex flex-col items-center justify-center gap-2 text-[#0F3544]/75 dark:text-[#F1ECE1]/80"
+          >
+            <Eye className="w-6 h-6 text-[#1898AA] dark:text-[#6EE0F0]" />
+            {peekTransitionText && (
+              <span className="text-xs font-semibold tracking-wide">{peekTransitionText}</span>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Hold-to-Peek Easel layer: emerges only AFTER blank delay to break visual persistence */}
       <div
-        className={`absolute inset-0 flex flex-col items-center justify-center transition-[opacity,transform,filter] duration-350 ease-out pointer-events-none ${
+        className={`absolute inset-0 flex flex-col items-center justify-center transition-[opacity,transform,filter] duration-300 ease-out pointer-events-none ${
           peekPhase === 'easel'
             ? 'opacity-100 translate-y-0 scale-100 blur-0'
             : 'opacity-0 -translate-y-3 scale-[0.94] blur-[3px]'

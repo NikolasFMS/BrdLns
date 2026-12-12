@@ -1,10 +1,25 @@
-import type { Point, SheetLayer, StraightSegment } from '../types/game';
+import type { Language, Point, SheetLayer, StraightSegment } from '../types/game';
 import { CANVAS_SIZE } from './geometry';
 
 export const STROKE_WIDTH = 16;
 
 // Cache decoded Image elements for photographed transparent ink layers
 const photoImageCache = new Map<string, HTMLImageElement>();
+
+/**
+ * Removes unused decoded images from memory (e.g. when starting a new match).
+ */
+export function prunePhotoImageCache(keepUrls?: Set<string>) {
+  if (!keepUrls || keepUrls.size === 0) {
+    photoImageCache.clear();
+    return;
+  }
+  for (const key of photoImageCache.keys()) {
+    if (!keepUrls.has(key)) {
+      photoImageCache.delete(key);
+    }
+  }
+}
 
 function getCachedPhotoImage(
   dataUrl: string,
@@ -23,6 +38,26 @@ function getCachedPhotoImage(
     img.addEventListener('load', onLoad, { once: true });
   }
   return null;
+}
+
+function loadPhotoImageAsync(dataUrl: string): Promise<HTMLImageElement | null> {
+  const cached = getCachedPhotoImage(dataUrl);
+  if (cached) return Promise.resolve(cached);
+
+  return new Promise((resolve) => {
+    const img = photoImageCache.get(dataUrl);
+    if (!img) {
+      resolve(null);
+      return;
+    }
+    if (img.complete && img.naturalWidth > 0) {
+      resolve(img);
+      return;
+    }
+    const onDone = () => resolve(img.naturalWidth > 0 ? img : null);
+    img.addEventListener('load', onDone, { once: true });
+    img.addEventListener('error', () => resolve(null), { once: true });
+  });
 }
 
 export function drawStraightSegment(
@@ -91,7 +126,6 @@ export function drawLayer(
   } else if (layer.mode === 'photo' && layer.photoDataUrl) {
     const img = getCachedPhotoImage(layer.photoDataUrl, onAsyncImageReady);
     if (img) {
-      // Multiply blend ensures only dark strokes darken the easel with zero paper haze
       ctx.globalCompositeOperation = 'multiply';
       ctx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
     }
@@ -145,7 +179,7 @@ export function renderCompositeEasel(
     const isLatest = idx === total - 1;
     // Slight translucent plastic film veil between stacked sheets (authentic physical feel)
     if (idx > 0) {
-      ctx.fillStyle = 'rgba(232, 245, 248, 0.09)';
+      ctx.fillStyle = 'rgba(226, 243, 248, 0.1)';
       ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
     }
     const alpha = emphasizeLatest && total > 1 && !isLatest ? 0.72 : 0.96;
@@ -161,7 +195,6 @@ export function renderSingleLayerCanvas(canvas: HTMLCanvasElement, layer: SheetL
   if (!ctx) return;
   ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
   const redrawOnLoad = () => renderSingleLayerCanvas(canvas, layer);
-  // On a transparent overlay canvas, draw photo directly with source-over alpha (already transparent background)
   if (layer.mode === 'photo' && layer.photoDataUrl) {
     const img = getCachedPhotoImage(layer.photoDataUrl, redrawOnLoad);
     if (img) {
@@ -173,9 +206,23 @@ export function renderSingleLayerCanvas(canvas: HTMLCanvasElement, layer: SheetL
 }
 
 /**
- * Exports a completed round drawing as a crisp PNG file.
+ * Exports a completed round drawing as a crisp PNG file, awaiting any async photo layers first.
  */
-export function downloadArtworkPng(layers: SheetLayer[], word: string, roundNumber: number) {
+export async function downloadArtworkPng(
+  layers: SheetLayer[],
+  word: string,
+  roundNumber: number,
+  language: Language = 'ru'
+) {
+  // Ensure all photo layers are fully decoded before painting onto the export canvas
+  await Promise.all(
+    layers.map((layer) =>
+      layer.mode === 'photo' && layer.photoDataUrl
+        ? loadPhotoImageAsync(layer.photoDataUrl)
+        : Promise.resolve(null)
+    )
+  );
+
   const out = document.createElement('canvas');
   out.width = 1080;
   out.height = 1220;
@@ -193,6 +240,10 @@ export function downloadArtworkPng(layers: SheetLayer[], word: string, roundNumb
   ctx.save();
   ctx.translate(40, 40);
   layers.forEach((layer, idx) => {
+    if (idx > 0) {
+      ctx.fillStyle = 'rgba(226, 243, 248, 0.08)';
+      ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    }
     const alpha = idx === layers.length - 1 ? 0.98 : 0.8;
     drawLayer(ctx, layer, alpha, '#111B22');
   });
@@ -201,6 +252,8 @@ export function downloadArtworkPng(layers: SheetLayer[], word: string, roundNumb
   // Wooden ledge accent
   ctx.fillStyle = '#8E4E2A';
   ctx.fillRect(26, 1040, 1028, 28);
+  ctx.fillStyle = 'rgba(255, 226, 190, 0.25)';
+  ctx.fillRect(26, 1040, 1028, 4);
 
   // Caption bar
   ctx.fillStyle = '#F4B93B';
@@ -208,9 +261,14 @@ export function downloadArtworkPng(layers: SheetLayer[], word: string, roundNumb
   ctx.textAlign = 'center';
   ctx.fillText(word.toUpperCase(), 540, 1142);
 
-  ctx.fillStyle = 'rgba(241, 236, 225, 0.65)';
+  const sheetsCaption =
+    language === 'ru'
+      ? `В ОБЩИХ ЧЕРТАХ · Раунд #${roundNumber} · слоёв: ${layers.length}`
+      : `BROAD LINES · Round #${roundNumber} · ${layers.length} ${layers.length === 1 ? 'sheet' : 'sheets'}`;
+
+  ctx.fillStyle = 'rgba(241, 236, 225, 0.68)';
   ctx.font = '500 22px Manrope, sans-serif';
-  ctx.fillText(`BROAD LINES · #${roundNumber} · ${layers.length} sheets`, 540, 1184);
+  ctx.fillText(sheetsCaption, 540, 1184);
 
   const link = document.createElement('a');
   link.download = `broad-lines-${roundNumber}-${word.toLowerCase().replace(/\s+/g, '-')}.png`;

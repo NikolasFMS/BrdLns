@@ -8,13 +8,20 @@ import type {
   ScreenId,
   SheetLayer,
 } from '../types/game';
+import { prunePhotoImageCache } from '../utils/canvasRenderer';
 import {
   createEmptyDeckMemory,
   drawNextCard,
   getAvailableWordsForCard,
+  markCardSeenInPass,
   markWordPlayed,
 } from '../utils/deckMemory';
 import { hapticsEngine } from '../utils/haptics';
+import {
+  loadSheetPhotos,
+  pruneUnusedSheetPhotos,
+  saveSheetPhoto,
+} from '../utils/photoStorage';
 import { safeReinstallBroadLinesApp } from '../utils/pwaSafeReinstall';
 import { soundEngine } from '../utils/sound';
 import { useWakeLock } from './useWakeLock';
@@ -34,6 +41,42 @@ const DEFAULT_SETTINGS: GameSettings = {
   hapticsEnabled: true,
   surrenderPenalty: true,
 };
+
+function stripPhotosForLocalStorage(state: GameState): GameState {
+  const stripLayer = (layer: SheetLayer): SheetLayer => {
+    if (layer.mode === 'photo' && (layer.photoDataUrl || layer.photoStoredInDb)) {
+      const { photoDataUrl: _omit, ...rest } = layer;
+      return { ...rest, photoStoredInDb: true };
+    }
+    return layer;
+  };
+
+  return {
+    ...state,
+    currentLayers: state.currentLayers.map(stripLayer),
+    history: state.history.map((r) => ({
+      ...r,
+      layers: r.layers.map(stripLayer),
+    })),
+  };
+}
+
+function collectPhotoLayerIds(state: GameState): string[] {
+  const ids: string[] = [];
+  for (const layer of state.currentLayers) {
+    if (layer.mode === 'photo' && layer.photoStoredInDb && !layer.photoDataUrl) {
+      ids.push(layer.id);
+    }
+  }
+  for (const round of state.history) {
+    for (const layer of round.layers) {
+      if (layer.mode === 'photo' && layer.photoStoredInDb && !layer.photoDataUrl) {
+        ids.push(layer.id);
+      }
+    }
+  }
+  return ids;
+}
 
 function loadDeckMemory(): DeckMemory {
   try {
@@ -155,6 +198,34 @@ export function useGameStore() {
   // Keep screen awake whenever enabled (ON by default)
   useWakeLock(settings.keepScreenAwake);
 
+  // Hydrate any IndexedDB-backed photo layers once on initial mount
+  useEffect(() => {
+    const missingIds = collectPhotoLayerIds(game);
+    if (missingIds.length === 0) return;
+
+    let cancelled = false;
+    loadSheetPhotos(missingIds).then((photoMap) => {
+      if (cancelled || Object.keys(photoMap).length === 0) return;
+      setGame((prev) => ({
+        ...prev,
+        currentLayers: prev.currentLayers.map((layer) =>
+          photoMap[layer.id] ? { ...layer, photoDataUrl: photoMap[layer.id] } : layer
+        ),
+        history: prev.history.map((round) => ({
+          ...round,
+          layers: round.layers.map((layer) =>
+            photoMap[layer.id] ? { ...layer, photoDataUrl: photoMap[layer.id] } : layer
+          ),
+        })),
+      }));
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Accidental reload / close protection during an active match
   useEffect(() => {
     const inActiveMatch =
@@ -211,17 +282,17 @@ export function useGameStore() {
     }
   }, [deckMemory]);
 
-  // Persist game state to localStorage
+  // Persist lightweight game state to localStorage (photo blobs live safely in IndexedDB)
   useEffect(() => {
     if (game.hasActiveGame && game.screen !== 'HOME' && game.screen !== 'SETUP') {
       setResumeScreen(game.screen);
     }
     try {
-      const toStore = {
+      const stripped = stripPhotosForLocalStorage({
         ...game,
         screen: game.screen === 'HOME' && game.hasActiveGame ? resumeScreen : game.screen,
-      };
-      localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(toStore));
+      });
+      localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(stripped));
     } catch {
       // ignore quota errors
     }
@@ -232,11 +303,11 @@ export function useGameStore() {
       // Flush all current state explicitly before reloading
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
       localStorage.setItem(DECK_MEMORY_STORAGE_KEY, JSON.stringify(deckMemory));
-      const toStore = {
+      const stripped = stripPhotosForLocalStorage({
         ...game,
         screen: game.screen === 'HOME' && game.hasActiveGame ? resumeScreen : game.screen,
-      };
-      localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(toStore));
+      });
+      localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(stripped));
       sessionStorage.setItem(REINSTALL_RESTORE_KEY, '1');
     } catch {
       // ignore storage quota errors
@@ -290,6 +361,10 @@ export function useGameStore() {
       soundEngine.playSuccess();
       hapticsEngine.commit();
 
+      // Clear decoded photo cache & orphaned IndexedDB blobs from previous matches
+      prunePhotoImageCache();
+      pruneUnusedSheetPhotos(new Set()).catch(() => {});
+
       const cleanedPlayers = rawPlayers.map(
         (name, idx) =>
           name.trim() || `${settings.language === 'ru' ? 'Игрок' : 'Player'} ${idx + 1}`
@@ -332,27 +407,32 @@ export function useGameStore() {
   }, []);
 
   /**
-   * Replaces the active secret word on the current card (used from Card Viewer modal).
+   * Replaces the active secret word on the current card (only allowed before any sheets are placed).
    */
   const replaceCurrentWord = useCallback((newWordIndex: number) => {
     soundEngine.playTap();
     hapticsEngine.commit();
-    setGame((prev) => ({
-      ...prev,
-      currentWordIndex: newWordIndex,
-    }));
+    setGame((prev) => {
+      if (prev.currentLayers.length > 0) return prev;
+      return {
+        ...prev,
+        currentWordIndex: newWordIndex,
+      };
+    });
   }, []);
 
   /**
    * Replaces the current card with a fresh unused card from the deck.
-   * If currently on ARTIST_DRAW, picks an available word index automatically (keeping same slot if free).
-   * If currently on CRITIC_PICK, keeps word hidden for Critic to pick 1-6.
+   * Marks the skipped card as seen in the current pass so it will not immediately repeat.
    */
   const replaceCurrentCard = useCallback(() => {
+    if (game.screen === 'ARTIST_DRAW' && game.currentLayers.length > 0) return;
+
     soundEngine.playTap();
     hapticsEngine.commit();
 
-    const { cardId: nextCardId, nextMemory } = drawNextCard(deckMemory, game.currentCardId);
+    const memoryWithSkipped = markCardSeenInPass(deckMemory, game.currentCardId);
+    const { cardId: nextCardId, nextMemory } = drawNextCard(memoryWithSkipped, game.currentCardId);
     setDeckMemory(nextMemory);
 
     setGame((prev) => {
@@ -363,6 +443,7 @@ export function useGameStore() {
           currentWordIndex: null,
         };
       }
+      if (prev.currentLayers.length > 0) return prev;
 
       const available = getAvailableWordsForCard(nextMemory, nextCardId);
       const preferred =
@@ -376,11 +457,11 @@ export function useGameStore() {
         currentWordIndex: preferred,
       };
     });
-  }, [deckMemory, game.currentCardId]);
+  }, [deckMemory, game.currentCardId, game.screen, game.currentLayers.length]);
 
   const artistReady = useCallback(() => {
     soundEngine.playTap();
-    hapticsEngine.tap();
+    hapticsEngine.commit();
     setGame((prev) => ({
       ...prev,
       screen: 'ARTIST_DRAW',
@@ -389,17 +470,22 @@ export function useGameStore() {
 
   const commitSheetToEasel = useCallback(
     (layerData: Omit<SheetLayer, 'id' | 'sheetNumber' | 'artistIndex' | 'artistName'>) => {
-      soundEngine.playSheetSnap();
-      hapticsEngine.snap();
-
+      // Note: sheet snap audio & haptics fire right inside EaselCanvas in sync with the drop animation!
       setGame((prev) => {
         const sheetNumber = prev.totalSheets - prev.sheetsRemaining + 1;
+        const layerId = `r${prev.roundNumber}_s${sheetNumber}_${Date.now()}`;
+
+        if (layerData.mode === 'photo' && layerData.photoDataUrl) {
+          saveSheetPhoto(layerId, layerData.photoDataUrl).catch(() => {});
+        }
+
         const newLayer: SheetLayer = {
           ...layerData,
-          id: `r${prev.roundNumber}_s${sheetNumber}_${Date.now()}`,
+          id: layerId,
           sheetNumber,
           artistIndex: prev.currentArtistIndex,
           artistName: prev.players[prev.currentArtistIndex],
+          photoStoredInDb: layerData.mode === 'photo' ? true : undefined,
         };
 
         return {

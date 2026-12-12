@@ -47,69 +47,112 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Tactile cardboard grain overlay using pure inline SVG noise */
+/* Tactile cardboard tabletop with warm overhead lamp vignette */
 .cardboard-bg {
   position: relative;
   background-color: #EFEBE2;
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(24, 152, 170, 0.12), transparent 46%),
-    radial-gradient(circle at 86% 88%, rgba(229, 164, 32, 0.11), transparent 42%),
+    radial-gradient(ellipse 85% 65% at 50% 18%, rgba(255, 253, 247, 0.55), transparent 65%),
+    radial-gradient(circle at 18% 12%, rgba(24, 152, 170, 0.11), transparent 46%),
+    radial-gradient(circle at 86% 88%, rgba(229, 164, 32, 0.11), transparent 44%),
+    radial-gradient(ellipse 110% 100% at 50% 50%, transparent 58%, rgba(15, 53, 68, 0.08) 100%),
     url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
 }
 
 .dark .cardboard-bg {
   background-color: #131A1E;
   background-image:
-    radial-gradient(circle at 16% 10%, rgba(38, 176, 196, 0.11), transparent 46%),
-    radial-gradient(circle at 88% 92%, rgba(244, 185, 59, 0.08), transparent 44%),
+    radial-gradient(ellipse 85% 60% at 50% 14%, rgba(38, 176, 196, 0.09), transparent 62%),
+    radial-gradient(circle at 86% 90%, rgba(244, 185, 59, 0.07), transparent 44%),
+    radial-gradient(ellipse 110% 100% at 50% 50%, transparent 52%, rgba(0, 0, 0, 0.34) 100%),
     url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.065'/%3E%3C/svg%3E");
 }
 
-/* Matte pressed-board card surface */
+/* Matte pressed-board card surface with subtle beveled top highlight */
 .cardboard-panel {
   background-color: #FBF9F4;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.035'/%3E%3C/svg%3E");
   border: 1px solid rgba(15, 53, 68, 0.13);
-  box-shadow: 0 2px 10px rgba(15, 53, 68, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 2px 10px rgba(15, 53, 68, 0.06);
 }
 
 .dark .cardboard-panel {
   background-color: #1B252B;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.055'/%3E%3C/svg%3E");
   border: 1px solid rgba(241, 236, 225, 0.10);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 4px 18px rgba(0, 0, 0, 0.34);
 }
 
-/* Warm tabletop wooden easel rail */
+/* Warm tabletop wooden easel rail with subtle wood-grain strata & chamfer highlight */
 .wood-ledge {
-  background: linear-gradient(180deg, #B56E42 0%, #8E4E2A 46%, #6B391D 100%);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 230, 198, 0.06) 0px,
+      rgba(255, 230, 198, 0.06) 3px,
+      rgba(52, 24, 9, 0.07) 3px,
+      rgba(52, 24, 9, 0.07) 9px
+    ),
+    linear-gradient(180deg, #C27B4B 0%, #99552E 42%, #733C1D 84%, #5C2E14 100%);
   box-shadow:
-    inset 0 2px 1px rgba(255, 226, 190, 0.35),
-    0 5px 14px rgba(0, 0, 0, 0.32);
+    inset 0 1.5px 0 rgba(255, 232, 202, 0.42),
+    inset 0 -1.5px 0 rgba(40, 18, 6, 0.38),
+    0 5px 14px rgba(0, 0, 0, 0.3);
 }
 
 .dark .wood-ledge {
-  background: linear-gradient(180deg, #9E5C35 0%, #784122 48%, #542B14 100%);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 186, 0.05) 0px,
+      rgba(255, 224, 186, 0.05) 3px,
+      rgba(30, 12, 4, 0.11) 3px,
+      rgba(30, 12, 4, 0.11) 9px
+    ),
+    linear-gradient(180deg, #A9643A 0%, #804523 44%, #5D3016 86%, #45220E 100%);
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 214, 170, 0.25),
-    0 6px 18px rgba(0, 0, 0, 0.55);
+    inset 0 1.5px 0 rgba(255, 218, 178, 0.28),
+    inset 0 -1.5px 0 rgba(0, 0, 0, 0.5),
+    0 6px 18px rgba(0, 0, 0, 0.56);
 }
 
-/* Acrylic transparent sheet sheen */
+/* Acrylic transparent sheet with subtle turquoise glass bevel edge & diagonal specular sheen */
 .acrylic-sheet {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(243, 248, 250, 0.92) 55%, rgba(235, 245, 248, 0.95) 100%);
+  background:
+    linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(241, 249, 251, 0.93) 36%,
+      rgba(255, 255, 255, 0.99) 46%,
+      rgba(232, 244, 248, 0.93) 56%,
+      rgba(240, 248, 250, 0.96) 100%
+    );
   box-shadow:
-    inset 0 0 0 1.5px rgba(24, 152, 170, 0.22),
-    inset 0 10px 24px rgba(255, 255, 255, 0.65),
-    0 8px 24px rgba(0, 0, 0, 0.2);
+    inset 0 0 0 1.5px rgba(24, 152, 170, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 6px rgba(24, 152, 170, 0.12),
+    0 8px 24px rgba(15, 53, 68, 0.18);
 }
 
 .dark .acrylic-sheet {
-  background: linear-gradient(135deg, rgba(244, 247, 248, 0.96) 0%, rgba(232, 241, 244, 0.94) 52%, rgba(224, 236, 240, 0.96) 100%);
+  background:
+    linear-gradient(
+      128deg,
+      rgba(246, 250, 251, 0.97) 0%,
+      rgba(232, 243, 246, 0.94) 36%,
+      rgba(252, 254, 255, 0.98) 46%,
+      rgba(222, 237, 242, 0.94) 56%,
+      rgba(234, 244, 247, 0.96) 100%
+    );
   box-shadow:
-    inset 0 0 0 1.5px rgba(38, 176, 196, 0.32),
-    inset 0 12px 24px rgba(255, 255, 255, 0.6),
-    0 10px 28px rgba(0, 0, 0, 0.45);
+    inset 0 0 0 1.5px rgba(56, 198, 218, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -2px 8px rgba(24, 152, 170, 0.18),
+    0 12px 30px rgba(0, 0, 0, 0.48);
 }
 
 .canvas-lock {
@@ -117,6 +160,10 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.perspective-card {
+  perspective: 900px;
 }
 
 @keyframes shake-x {

@@ -2,6 +2,7 @@ import type { Point, StraightSegment } from '../types/game';
 
 export const CANVAS_SIZE = 1000;
 export const MIN_STRAIGHT_LENGTH = 45;
+export const ACCIDENTAL_TAP_LENGTH = 15;
 export const MIN_CURVE_LENGTH = 75;
 
 export type ValidationErrorCode =
@@ -15,16 +16,34 @@ export interface CurveValidationResult {
   valid: boolean;
   points?: Point[];
   error?: ValidationErrorCode;
+  errorPoint?: Point;
+}
+
+export interface StraightValidationResult {
+  valid: boolean;
+  ignoreTap?: boolean;
+  error?: ValidationErrorCode;
+  errorPoint?: Point;
 }
 
 export function distance(a: Point, b: Point): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
-export function validateStraightLine(seg: StraightSegment): { valid: boolean; error?: ValidationErrorCode } {
+export function validateStraightLine(seg: StraightSegment): StraightValidationResult {
   const len = distance(seg.start, seg.end);
+  if (len < ACCIDENTAL_TAP_LENGTH) {
+    return { valid: false, ignoreTap: true };
+  }
   if (len < MIN_STRAIGHT_LENGTH) {
-    return { valid: false, error: 'TOO_SHORT' };
+    return {
+      valid: false,
+      error: 'TOO_SHORT',
+      errorPoint: {
+        x: (seg.start.x + seg.end.x) / 2,
+        y: (seg.start.y + seg.end.y) / 2,
+      },
+    };
   }
   return { valid: true };
 }
@@ -111,17 +130,36 @@ function segmentsIntersect(p1: Point, q1: Point, p2: Point, q2: Point): boolean 
   return false;
 }
 
+function segmentIntersectionPoint(p1: Point, q1: Point, p2: Point, q2: Point): Point {
+  const a1 = q1.y - p1.y;
+  const b1 = p1.x - q1.x;
+  const c1 = a1 * p1.x + b1 * p1.y;
+
+  const a2 = q2.y - p2.y;
+  const b2 = p2.x - q2.x;
+  const c2 = a2 * p2.x + b2 * p2.y;
+
+  const det = a1 * b2 - a2 * b1;
+  if (Math.abs(det) < 1e-5) {
+    return { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  }
+  return {
+    x: (b2 * c1 - b1 * c2) / det,
+    y: (a1 * c2 - a2 * c1) / det,
+  };
+}
+
 /**
  * Validates a freehand stroke against the official Broad Lines curve rules:
  * 1. Minimum length (no dots or tiny ticks).
  * 2. No self-intersections (loops/figure-8s banned; clean closed circle/oval allowed).
- * 3. No sharp corners / acute kinks.
+ * 3. No sharp corners / acute kinks (adaptive spacing so small smooth circles pass cleanly).
  * 4. Consistent bend direction (only clockwise OR only counter-clockwise; no S-waves or zigzags).
  * 5. No multi-turn spirals (> 1 full revolution).
  */
 export function validateCurve(rawPoints: Point[]): CurveValidationResult {
   if (rawPoints.length < 2) {
-    return { valid: false, error: 'TOO_SHORT' };
+    return { valid: false, error: 'TOO_SHORT', errorPoint: rawPoints[0] };
   }
 
   // Compute total path length
@@ -130,26 +168,27 @@ export function validateCurve(rawPoints: Point[]): CurveValidationResult {
     totalLength += distance(rawPoints[i - 1], rawPoints[i]);
   }
   if (totalLength < MIN_CURVE_LENGTH) {
-    return { valid: false, error: 'TOO_SHORT' };
+    const mid = rawPoints[Math.floor(rawPoints.length / 2)];
+    return { valid: false, error: 'TOO_SHORT', errorPoint: mid };
   }
 
-  // Uniform resampling for geometry analysis
-  const resampled = resamplePolyline(rawPoints, 24);
+  // Adaptive spacing prevents false sharp-corner triggers on small smooth circles/ovals
+  const analysisSpacing = Math.max(12, Math.min(24, totalLength / 18));
+  const resampled = resamplePolyline(rawPoints, analysisSpacing);
   if (resampled.length < 3) {
-    // Very short nearly straight arc — still valid if long enough
-    return { valid: true, points: resamplePolyline(rawPoints, 12) };
+    return { valid: true, points: resamplePolyline(rawPoints, 10) };
   }
 
-  // Analysis polyline (moderately smoothed) and render polyline (finer resolution)
   const analysisPts = smoothPolyline(resampled, 2);
-  const renderPts = smoothPolyline(resamplePolyline(rawPoints, 10), 2);
+  const renderPts = smoothPolyline(resamplePolyline(rawPoints, 9), 2);
 
   const n = analysisPts.length;
   const endGap = distance(analysisPts[0], analysisPts[n - 1]);
-  const isClosedShape = endGap < 110 && totalLength > 240;
+  const isClosedShape = endGap < Math.max(85, Math.min(125, totalLength * 0.32)) && totalLength > 140;
 
-  // 1. Check for sharp kinks / corners on resampled points (before over-smoothing away corners)
-  const cornerPts = resamplePolyline(rawPoints, 26);
+  // 1. Check for sharp kinks / corners on adaptively resampled points
+  const cornerSpacing = Math.max(11, Math.min(26, totalLength / 20));
+  const cornerPts = resamplePolyline(rawPoints, cornerSpacing);
   const segTurn = (a: Point, b: Point, c: Point): number => {
     const v1x = b.x - a.x;
     const v1y = b.y - a.y;
@@ -157,28 +196,34 @@ export function validateCurve(rawPoints: Point[]): CurveValidationResult {
     const v2y = c.y - b.y;
     const len1 = Math.hypot(v1x, v1y);
     const len2 = Math.hypot(v2x, v2y);
-    if (len1 < 8 || len2 < 8) return 0;
+    if (len1 < 6 || len2 < 6) return 0;
     const dot = (v1x * v2x + v1y * v2y) / (len1 * len2);
     return Math.acos(Math.max(-1, Math.min(1, dot)));
   };
 
   for (let i = 1; i < cornerPts.length - 1; i++) {
     const localAngle = segTurn(cornerPts[i - 1], cornerPts[i], cornerPts[i + 1]);
-    // Single-step sharp kink (> ~65 degrees)
-    if (localAngle > 1.14) {
-      return { valid: false, error: 'SHARP_CORNER' };
+    // Extreme acute kink (> ~74 degrees in one step) is always a corner
+    if (localAngle > 1.29) {
+      return { valid: false, error: 'SHARP_CORNER', errorPoint: cornerPts[i] };
     }
 
-    // Concentrated 2-step corner check (catches L/V corners whose apex fell between resampled points)
+    // Concentrated corner check: compares vertex turn against neighboring smoothness
+    // A small smooth circle has steady curvature across prev/local/next, whereas an L/V corner spikes locally
     if (i >= 2 && i <= cornerPts.length - 3) {
       const spanAngle = segTurn(cornerPts[i - 2], cornerPts[i], cornerPts[i + 2]);
       const prevAngle = segTurn(cornerPts[i - 2], cornerPts[i - 1], cornerPts[i]);
       const nextAngle = segTurn(cornerPts[i], cornerPts[i + 1], cornerPts[i + 2]);
-      const outerStraightness = prevAngle + nextAngle;
+      const neighborAvg = (prevAngle + nextAngle) / 2;
+      const isUniformTightCurve = prevAngle > 0.22 && nextAngle > 0.22 && localAngle < neighborAvg * 1.95;
 
-      // High turn over a short span while adjacent arms are nearly straight (not a tight smooth circle)
-      if (spanAngle > 1.18 && (localAngle > 0.78 || outerStraightness < spanAngle * 0.45)) {
-        return { valid: false, error: 'SHARP_CORNER' };
+      if (!isUniformTightCurve && localAngle > 1.12) {
+        return { valid: false, error: 'SHARP_CORNER', errorPoint: cornerPts[i] };
+      }
+
+      const outerStraightness = prevAngle + nextAngle;
+      if (!isUniformTightCurve && spanAngle > 1.22 && (localAngle > 0.82 || outerStraightness < spanAngle * 0.42)) {
+        return { valid: false, error: 'SHARP_CORNER', errorPoint: cornerPts[i] };
       }
     }
   }
@@ -187,22 +232,33 @@ export function validateCurve(rawPoints: Point[]): CurveValidationResult {
   const segCount = n - 1;
   for (let i = 0; i < segCount; i++) {
     for (let j = i + 2; j < segCount; j++) {
-      // If it's a closed oval/circle, allow the first 2 and last 2 segments to meet cleanly at the closure seam
       if (isClosedShape && i <= 2 && j >= segCount - 3) {
         continue;
       }
       if (segmentsIntersect(analysisPts[i], analysisPts[i + 1], analysisPts[j], analysisPts[j + 1])) {
-        return { valid: false, error: 'SELF_INTERSECTION' };
+        return {
+          valid: false,
+          error: 'SELF_INTERSECTION',
+          errorPoint: segmentIntersectionPoint(
+            analysisPts[i],
+            analysisPts[i + 1],
+            analysisPts[j],
+            analysisPts[j + 1]
+          ),
+        };
       }
     }
   }
 
   // 3. Check curvature direction consistency (CW vs CCW) and total winding
-  let posTurn = 0; // Clockwise in screen coords
-  let negTurn = 0; // Counter-clockwise in screen coords
+  let posTurn = 0;
+  let negTurn = 0;
   let netTurn = 0;
+  let posPeakPoint: Point | undefined;
+  let negPeakPoint: Point | undefined;
+  let maxPosAngle = 0;
+  let maxNegAngle = 0;
 
-  // Measure turns using 2-step vectors for robust resistance against small finger tremors
   const step = analysisPts.length >= 7 ? 2 : 1;
   for (let i = step; i < analysisPts.length - step; i++) {
     const v1x = analysisPts[i].x - analysisPts[i - step].x;
@@ -211,29 +267,47 @@ export function validateCurve(rawPoints: Point[]): CurveValidationResult {
     const v2y = analysisPts[i + step].y - analysisPts[i].y;
     const len1 = Math.hypot(v1x, v1y);
     const len2 = Math.hypot(v2x, v2y);
-    if (len1 < 10 || len2 < 10) continue;
+    if (len1 < 8 || len2 < 8) continue;
 
     const cross = v1x * v2y - v1y * v2x;
     const dot = v1x * v2x + v1y * v2y;
     const signedAngle = Math.atan2(cross, dot) / step;
 
-    // Ignore micro-jitter (< ~2.5 deg per segment)
     if (Math.abs(signedAngle) > 0.045) {
-      if (signedAngle > 0) posTurn += signedAngle;
-      else negTurn += -signedAngle;
+      if (signedAngle > 0) {
+        posTurn += signedAngle;
+        if (signedAngle > maxPosAngle) {
+          maxPosAngle = signedAngle;
+          posPeakPoint = analysisPts[i];
+        }
+      } else {
+        negTurn += -signedAngle;
+        if (-signedAngle > maxNegAngle) {
+          maxNegAngle = -signedAngle;
+          negPeakPoint = analysisPts[i];
+        }
+      }
     }
     netTurn += signedAngle;
   }
 
-  // If the curve bends meaningfully in BOTH clockwise and counter-clockwise directions, it's an S-wave/zigzag
-  const inflectionThreshold = 0.42; // ~24 degrees of opposing curvature
+  const inflectionThreshold = 0.42;
   if (posTurn > inflectionThreshold && negTurn > inflectionThreshold) {
-    return { valid: false, error: 'DIRECTION_CHANGE' };
+    // Highlight the smaller opposing bend (where the S-wave reversed direction)
+    const errorPoint = posTurn < negTurn ? posPeakPoint : negPeakPoint;
+    return {
+      valid: false,
+      error: 'DIRECTION_CHANGE',
+      errorPoint: errorPoint ?? analysisPts[Math.floor(n / 2)],
+    };
   }
 
-  // Reject multi-turn spirals (> ~405 degrees)
   if (Math.abs(netTurn) > Math.PI * 2.25) {
-    return { valid: false, error: 'SPIRAL_TOO_LONG' };
+    return {
+      valid: false,
+      error: 'SPIRAL_TOO_LONG',
+      errorPoint: analysisPts[n - 1],
+    };
   }
 
   return { valid: true, points: renderPts };

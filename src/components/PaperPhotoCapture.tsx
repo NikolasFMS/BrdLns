@@ -75,13 +75,28 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
   const isErasingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const currentStrokeRef = useRef<EraserStroke | null>(null);
+  const sensitivityRafRef = useRef<number | null>(null);
+  const sensitivityEmitTimerRef = useRef<number | null>(null);
+  const pendingSensitivityRef = useRef<number | null>(null);
 
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState(false);
   const [sensitivity, setSensitivity] = useState(55);
   const [eraserSize, setEraserSize] = useState<number>(ERASER_SIZES[1]);
   const [eraserStrokes, setEraserStrokes] = useState<EraserStroke[]>([]);
+  const [eraserCursor, setEraserCursor] = useState<Point | null>(null);
   const [paintRevision, setPaintRevision] = useState(0);
+
+  useEffect(() => {
+    return () => {
+      if (sensitivityRafRef.current !== null) {
+        window.cancelAnimationFrame(sensitivityRafRef.current);
+      }
+      if (sensitivityEmitTimerRef.current !== null) {
+        window.clearTimeout(sensitivityEmitTimerRef.current);
+      }
+    };
+  }, []);
 
   const stopCamera = useCallback(() => {
     // Invalidate any in-flight getUserMedia request
@@ -300,16 +315,33 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
 
   const handleSensitivityChange = (nextVal: number) => {
     setSensitivity(nextVal);
-    if (!rawSnapshotRef.current) return;
-    const extractedCanvas = extractLinesToCanvas(rawSnapshotRef.current, nextVal);
-    if (!extractedCanvas) return;
-    baseExtractedCanvasRef.current = extractedCanvas;
-    if (paintToEditCanvas(eraserStrokes)) {
-      emitCurrentCanvas();
-    } else {
-      onPhotoChange(extractedCanvas.toDataURL('image/png'));
+    pendingSensitivityRef.current = nextVal;
+
+    // Throttle expensive 600x600 pixel extraction to 1 frame per paint via RAF
+    if (sensitivityRafRef.current === null) {
+      sensitivityRafRef.current = window.requestAnimationFrame(() => {
+        sensitivityRafRef.current = null;
+        const val = pendingSensitivityRef.current;
+        if (val === null || !rawSnapshotRef.current) return;
+        const extractedCanvas = extractLinesToCanvas(rawSnapshotRef.current, val);
+        if (!extractedCanvas) return;
+        baseExtractedCanvasRef.current = extractedCanvas;
+        paintToEditCanvas(eraserStrokes);
+      });
     }
-    setPaintRevision((v) => v + 1);
+
+    // Defer expensive PNG encoding until slider drag settles
+    if (sensitivityEmitTimerRef.current !== null) {
+      window.clearTimeout(sensitivityEmitTimerRef.current);
+    }
+    sensitivityEmitTimerRef.current = window.setTimeout(() => {
+      sensitivityEmitTimerRef.current = null;
+      if (editCanvasRef.current) {
+        emitCurrentCanvas();
+      } else if (baseExtractedCanvasRef.current) {
+        onPhotoChange(baseExtractedCanvasRef.current.toDataURL('image/png'));
+      }
+    }, 140);
   };
 
   const handleRetake = () => {
@@ -350,21 +382,29 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
     isErasingRef.current = true;
 
     const pt = getCanvasPoint(e);
+    setEraserCursor(pt);
     currentStrokeRef.current = { size: eraserSize, points: [pt] };
     paintToEditCanvas(eraserStrokes);
   };
 
   const handleEraseMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isEditing) return;
+    const pt = getCanvasPoint(e);
+    if (e.pointerType === 'mouse' || isErasingRef.current) {
+      setEraserCursor(pt);
+    }
     if (!isErasingRef.current || activePointerIdRef.current !== e.pointerId || !currentStrokeRef.current) {
       return;
     }
     e.preventDefault();
-    const pt = getCanvasPoint(e);
     currentStrokeRef.current.points.push(pt);
     paintToEditCanvas(eraserStrokes);
   };
 
   const handleEraseEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType !== 'mouse') {
+      setEraserCursor(null);
+    }
     if (!isErasingRef.current || activePointerIdRef.current !== e.pointerId) return;
     e.preventDefault();
     try {
@@ -388,11 +428,11 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
 
   return (
     <div className="w-full flex flex-col gap-1.5">
+      {/* Omit capture="environment" so mobile OS lets users pick from Gallery OR Camera */}
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*"
-        capture="environment"
         onChange={handleFilePicked}
         className="hidden"
       />
@@ -472,16 +512,34 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
               onPointerMove={handleEraseMove}
               onPointerUp={handleEraseEnd}
               onPointerCancel={handleEraseEnd}
-              className="relative w-full h-full block canvas-lock cursor-cell"
+              onPointerLeave={() => {
+                if (!isErasingRef.current) setEraserCursor(null);
+              }}
+              className="relative w-full h-full block canvas-lock cursor-none"
             />
+
+            {/* Visual circular eraser size cursor */}
+            {eraserCursor && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute rounded-full border-2 border-[#1898AA] bg-[#1898AA]/15 -translate-x-1/2 -translate-y-1/2"
+                style={{
+                  left: `${(eraserCursor.x / PHOTO_CANVAS_SIZE) * 100}%`,
+                  top: `${(eraserCursor.y / PHOTO_CANVAS_SIZE) * 100}%`,
+                  width: `${(eraserSize / PHOTO_CANVAS_SIZE) * 100}%`,
+                  height: `${(eraserSize / PHOTO_CANVAS_SIZE) * 100}%`,
+                }}
+              />
+            )}
 
             <button
               type="button"
               onClick={handleRetake}
+              aria-label={t.retakePhotoBtn}
               className="absolute top-2 right-2 min-h-[34px] px-2.5 rounded-xl bg-[#131A1E]/85 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow active:scale-95 transition"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>{t.retakePhotoBtn}</span>
+              <span className="hidden sm:inline">{t.retakePhotoBtn}</span>
             </button>
           </div>
         )}

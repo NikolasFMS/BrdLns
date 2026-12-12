@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Camera,
   Check,
@@ -14,7 +14,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { DeckMemory, EaselDisplayMode, GameSettings } from '../types/game';
 import { getDeckStats } from '../utils/deckMemory';
@@ -44,6 +44,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [deckJustReset, setDeckJustReset] = useState(false);
   const [confirmReinstall, setConfirmReinstall] = useState(false);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      soundEngine.playTap();
+      if (confirmReinstall) {
+        setConfirmReinstall(false);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmReinstall, onClose]);
+
+  const handleClose = () => {
+    soundEngine.playTap();
+    onClose();
+  };
+
   const easelModes: { id: EaselDisplayMode; label: string; icon: React.ReactNode }[] = [
     { id: 'thumbnail', label: t.easelModeThumbnail, icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'hold_peek', label: t.easelModeHold, icon: <Eye className="w-3.5 h-3.5 shrink-0" /> },
@@ -58,7 +77,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       : t.easelModePaperDesc;
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.16 }}
+      onClick={handleClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -69,6 +93,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 12 }}
         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md max-h-[88dvh] flex flex-col rounded-2xl cardboard-panel overflow-hidden text-[#0F3544] dark:text-[#F1ECE1]"
       >
         {/* Header */}
@@ -76,10 +101,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <h2 className="font-display text-xl font-bold tracking-wide">{t.settings}</h2>
           <button
             type="button"
-            onClick={() => {
-              soundEngine.playTap();
-              onClose();
-            }}
+            onClick={handleClose}
             aria-label={t.close}
             className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >
@@ -93,25 +115,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div>
             <p className="text-xs font-semibold opacity-70 mb-2">{t.settingsEaselMode}</p>
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0F3544]/8 dark:bg-black/30">
-              {easelModes.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onUpdateSettings({ easelMode: item.id });
-                    soundEngine.playTap();
-                    hapticsEngine.tap();
-                  }}
-                  className={`min-h-[40px] px-1.5 rounded-lg flex items-center justify-center gap-1 text-xs font-bold transition whitespace-nowrap ${
-                    settings.easelMode === item.id
-                      ? 'bg-[#1898AA] text-white shadow-xs'
-                      : 'opacity-75 hover:opacity-100'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </button>
-              ))}
+              {easelModes.map((item) => {
+                const isActive = settings.easelMode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onUpdateSettings({ easelMode: item.id });
+                      soundEngine.playTap();
+                      hapticsEngine.tap();
+                    }}
+                    className={`relative min-h-[40px] px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
+                      isActive ? 'text-white' : 'opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="settings-easel-mode"
+                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                        className="absolute inset-0 rounded-lg bg-[#1898AA] shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-1">
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <p className="mt-1.5 text-xs opacity-70 leading-snug">{easelModeDescription}</p>
           </div>
@@ -119,7 +151,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Theme Switcher */}
           <div>
             <p className="text-xs font-semibold opacity-70 mb-2">{t.settingsTheme}</p>
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0F3544]/8 dark:bg-black/30">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0F3544]/8 dark:bg-black/30">
               <button
                 type="button"
                 onClick={() => {
@@ -127,14 +159,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   soundEngine.playTap();
                   hapticsEngine.tap();
                 }}
-                className={`min-h-[40px] px-3 rounded-lg flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
-                  settings.theme === 'dark'
-                    ? 'bg-[#F4B93B] text-[#131A1E] shadow-xs'
-                    : 'opacity-75 hover:opacity-100'
+                className={`relative min-h-[40px] px-3 rounded-lg flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                  settings.theme === 'dark' ? 'text-[#131A1E]' : 'opacity-75 hover:opacity-100'
                 }`}
               >
-                <Moon className="w-4 h-4 shrink-0" />
-                <span>{t.themeDark}</span>
+                {settings.theme === 'dark' && (
+                  <motion.span
+                    layoutId="settings-theme-mode"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-[#F4B93B] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <Moon className="w-4 h-4 shrink-0" />
+                  <span>{t.themeDark}</span>
+                </span>
               </button>
               <button
                 type="button"
@@ -143,14 +182,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   soundEngine.playTap();
                   hapticsEngine.tap();
                 }}
-                className={`min-h-[40px] px-3 rounded-lg flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
-                  settings.theme === 'light'
-                    ? 'bg-[#0F3544] text-white shadow-xs'
-                    : 'opacity-75 hover:opacity-100'
+                className={`relative min-h-[40px] px-3 rounded-lg flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                  settings.theme === 'light' ? 'text-white' : 'opacity-75 hover:opacity-100'
                 }`}
               >
-                <Sun className="w-4 h-4 shrink-0" />
-                <span>{t.themeLight}</span>
+                {settings.theme === 'light' && (
+                  <motion.span
+                    layoutId="settings-theme-mode"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-[#0F3544] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <Sun className="w-4 h-4 shrink-0" />
+                  <span>{t.themeLight}</span>
+                </span>
               </button>
             </div>
           </div>
@@ -346,42 +392,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       </motion.div>
 
       {/* Confirm Reinstall Dialog */}
-      {confirmReinstall && (
-        <div
-          className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-        >
+      <AnimatePresence>
+        {confirmReinstall && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.16 }}
-            className="w-full max-w-sm rounded-2xl cardboard-panel p-5 text-[#0F3544] dark:text-[#F1ECE1] space-y-3"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              soundEngine.playTap();
+              setConfirmReinstall(false);
+            }}
+            className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+            role="dialog"
+            aria-modal="true"
           >
-            <h3 className="font-display text-xl font-bold">{t.settingsReinstallConfirmTitle}</h3>
-            <p className="text-sm opacity-85 leading-snug">{t.settingsReinstallConfirmBody}</p>
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setConfirmReinstall(false)}
-                className="min-h-[44px] rounded-xl border border-[#0F3544]/18 dark:border-white/15 font-semibold text-sm"
-              >
-                {t.cancel}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmReinstall(false);
-                  onReinstallApp();
-                }}
-                className="min-h-[44px] rounded-xl bg-[#1898AA] text-white font-bold text-sm active:scale-95 transition"
-              >
-                {t.settingsReinstallConfirmYes}
-              </button>
-            </div>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl cardboard-panel p-5 text-[#0F3544] dark:text-[#F1ECE1] space-y-3"
+            >
+              <h3 className="font-display text-xl font-bold">{t.settingsReinstallConfirmTitle}</h3>
+              <p className="text-sm opacity-85 leading-snug">{t.settingsReinstallConfirmBody}</p>
+              <div className="grid grid-cols-2 gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playTap();
+                    setConfirmReinstall(false);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-[#0F3544]/18 dark:border-white/15 font-semibold text-sm"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmReinstall(false);
+                    onReinstallApp();
+                  }}
+                  className="min-h-[44px] rounded-xl bg-[#1898AA] text-white font-bold text-sm active:scale-95 transition"
+                >
+                  {t.settingsReinstallConfirmYes}
+                </button>
+              </div>
+            </motion.div>
           </motion.div>
-        </div>
-      )}
-    </div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 };

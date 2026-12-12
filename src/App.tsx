@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppHeader } from './components/AppHeader';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { RulesModal } from './components/RulesModal';
@@ -79,6 +79,18 @@ export default function App() {
     ? deckMemory.usedWordsByCard[lastRound.cardId] ?? []
     : [];
 
+  useEffect(() => {
+    if (!confirmExitHome) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        soundEngine.playTap();
+        setConfirmExitHome(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmExitHome]);
+
   const handleHeaderHome = () => {
     if (game.screen === 'HOME') return;
     if (game.screen === 'SETUP' || game.screen === 'GAME_OVER') {
@@ -89,38 +101,44 @@ export default function App() {
     setConfirmExitHome(true);
   };
 
+  const screenKey =
+    game.screen === 'ARTIST_DRAW'
+      ? `${game.screen}-${game.roundNumber}-${game.currentLayers.length}`
+      : `${game.screen}-${game.roundNumber}`;
+
   return (
-    <div className="h-[100dvh] w-full overflow-hidden flex flex-col cardboard-bg text-[#0F3544] dark:text-[#F1ECE1]">
-      <AppHeader
-        screen={game.screen}
-        language={settings.language}
-        score={game.score}
-        sheetsRemaining={game.sheetsRemaining}
-        totalSheets={game.totalSheets}
-        onHomeClick={handleHeaderHome}
-        onToggleLanguage={toggleLanguage}
-        onOpenRules={() => {
-          soundEngine.playTap();
-          setShowRules(true);
-        }}
-        onOpenSettings={() => {
-          soundEngine.playTap();
-          setShowSettings(true);
-        }}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="h-[100dvh] w-full overflow-hidden flex flex-col cardboard-bg text-[#0F3544] dark:text-[#F1ECE1]">
+        <AppHeader
+          screen={game.screen}
+          language={settings.language}
+          score={game.score}
+          sheetsRemaining={game.sheetsRemaining}
+          totalSheets={game.totalSheets}
+          onHomeClick={handleHeaderHome}
+          onToggleLanguage={toggleLanguage}
+          onOpenRules={() => {
+            soundEngine.playTap();
+            setShowRules(true);
+          }}
+          onOpenSettings={() => {
+            soundEngine.playTap();
+            setShowSettings(true);
+          }}
+        />
 
-      <OfflineIndicator language={settings.language} />
+        <OfflineIndicator language={settings.language} />
 
-      <main className="flex-1 min-h-0 w-full flex flex-col overflow-hidden relative safe-bottom safe-x">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={`${game.screen}-${game.roundNumber}-${game.currentLayers.length}`}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="flex-1 min-h-0 w-full flex flex-col"
-          >
+        <main className="flex-1 min-h-0 w-full flex flex-col overflow-hidden relative safe-bottom safe-x">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={screenKey}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+              className="flex-1 min-h-0 w-full flex flex-col"
+            >
             {game.screen === 'HOME' && (
               <HomeScreen
                 language={settings.language}
@@ -244,43 +262,59 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Confirm Exit Mid-Match */}
-      {confirmExitHome && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.16 }}
-            className="w-full max-w-sm rounded-2xl cardboard-panel p-5 space-y-3"
-          >
-            <h2 className="font-display text-xl font-bold">{t.exitGameConfirmTitle}</h2>
-            <p className="text-sm opacity-80 leading-snug">{t.exitGameConfirmBody}</p>
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setConfirmExitHome(false)}
-                className="min-h-[44px] rounded-xl border border-[#0F3544]/18 dark:border-white/15 font-semibold text-sm"
+        {/* Confirm Exit Mid-Match */}
+        <AnimatePresence>
+          {confirmExitHome && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              onClick={() => {
+                soundEngine.playTap();
+                setConfirmExitHome(false);
+              }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+              role="dialog"
+              aria-modal="true"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 8 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm rounded-2xl cardboard-panel p-5 space-y-3"
               >
-                {t.cancel}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmExitHome(false);
-                  goHome();
-                }}
-                className="min-h-[44px] rounded-xl bg-[#0F3544] dark:bg-[#F4B93B] text-white dark:text-[#131A1E] font-bold text-sm"
-              >
-                {t.exitYes}
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-    </div>
+                <h2 className="font-display text-xl font-bold">{t.exitGameConfirmTitle}</h2>
+                <p className="text-sm opacity-80 leading-snug">{t.exitGameConfirmBody}</p>
+                <div className="grid grid-cols-2 gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setConfirmExitHome(false);
+                    }}
+                    className="min-h-[44px] rounded-xl border border-[#0F3544]/18 dark:border-white/15 font-semibold text-sm"
+                  >
+                    {t.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmExitHome(false);
+                      goHome();
+                    }}
+                    className="min-h-[44px] rounded-xl bg-[#0F3544] dark:bg-[#F4B93B] text-white dark:text-[#131A1E] font-bold text-sm"
+                  >
+                    {t.exitYes}
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 }

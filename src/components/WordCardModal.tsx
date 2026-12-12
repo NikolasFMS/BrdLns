@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Check, RefreshCw, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { WORD_CARDS } from '../data/cards';
@@ -13,6 +13,7 @@ interface WordCardModalProps {
   activeWordIndex: number | null;
   usedWordsOnCard: number[];
   allowReplace: boolean;
+  lockedReason?: string;
   onSelectWord?: (wordIndex: number) => void;
   onReplaceCard?: () => void;
   onClose: () => void;
@@ -24,6 +25,7 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
   activeWordIndex,
   usedWordsOnCard,
   allowReplace,
+  lockedReason,
   onSelectWord,
   onReplaceCard,
   onClose,
@@ -32,8 +34,29 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
   const card = WORD_CARDS[cardId] ?? WORD_CARDS[0];
   const words = card[language];
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        soundEngine.playTap();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const handleClose = () => {
+    soundEngine.playTap();
+    onClose();
+  };
+
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.16 }}
+      onClick={handleClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -44,10 +67,11 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 10 }}
         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-sm rounded-2xl cardboard-panel overflow-hidden text-[#0F3544] dark:text-[#F1ECE1]"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm max-h-[88dvh] flex flex-col rounded-2xl cardboard-panel overflow-hidden text-[#0F3544] dark:text-[#F1ECE1]"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#0F3544]/10 dark:border-white/10">
+        <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-[#0F3544]/10 dark:border-white/10">
           <div>
             <h2 className="font-display text-xl font-bold tracking-wide leading-tight">
               {t.cardWordsModalTitle}
@@ -58,10 +82,7 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => {
-              soundEngine.playTap();
-              onClose();
-            }}
+            onClick={handleClose}
             aria-label={t.close}
             className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >
@@ -70,9 +91,9 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
         </div>
 
         {/* 6 Official Yellow-Strip Word Slots */}
-        <div className="p-4 space-y-2">
+        <div className="flex-1 overflow-y-auto p-4 space-y-2">
           <p className="text-xs opacity-75 leading-snug pb-1">
-            {allowReplace ? t.cardWordsHint : t.cardWordsReadOnlyHint}
+            {allowReplace ? t.cardWordsHint : lockedReason ?? t.cardWordsReadOnlyHint}
           </p>
 
           <div className="space-y-1.5">
@@ -91,7 +112,7 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
                     onSelectWord(idx);
                     onClose();
                   }}
-                  className={`w-full min-h-[46px] px-3 rounded-xl flex items-center justify-between gap-2.5 text-left transition ${
+                  className={`w-full min-h-[46px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2.5 text-left transition ${
                     isActive
                       ? 'bg-[#F4B93B] text-[#131A1E] shadow-sm ring-2 ring-[#0F3544] dark:ring-white'
                       : isUsed
@@ -112,7 +133,7 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
                   </span>
 
                   <span
-                    className={`flex-1 font-display text-lg font-bold tracking-wide truncate ${
+                    className={`flex-1 font-display text-base sm:text-lg font-bold tracking-wide leading-tight break-words ${
                       isUsed ? 'line-through' : ''
                     }`}
                   >
@@ -134,35 +155,36 @@ export const WordCardModal: React.FC<WordCardModalProps> = ({
               );
             })}
           </div>
+        </div>
 
-          {/* Footer actions: Replace entire card OR close */}
-          <div className={`grid gap-2 pt-2 ${allowReplace && onReplaceCard ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {allowReplace && onReplaceCard && (
-              <button
-                type="button"
-                onClick={() => {
-                  hapticsEngine.tap();
-                  onReplaceCard();
-                }}
-                className="min-h-[44px] px-3 rounded-xl border border-[#1898AA]/40 bg-[#1898AA]/12 text-[#0F3544] dark:text-[#6EE0F0] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 active:scale-95 transition whitespace-nowrap"
-              >
-                <RefreshCw className="w-4 h-4 shrink-0" />
-                <span>{t.replaceCard}</span>
-              </button>
-            )}
+        {/* Footer actions: Replace entire card OR close */}
+        <div
+          className={`shrink-0 px-4 py-3 border-t border-[#0F3544]/10 dark:border-white/10 grid gap-2 ${
+            allowReplace && onReplaceCard ? 'grid-cols-2' : 'grid-cols-1'
+          }`}
+        >
+          {allowReplace && onReplaceCard && (
             <button
               type="button"
               onClick={() => {
-                soundEngine.playTap();
-                onClose();
+                hapticsEngine.tap();
+                onReplaceCard();
               }}
-              className="min-h-[44px] px-3 rounded-xl bg-[#0F3544] dark:bg-[#F4B93B] text-white dark:text-[#131A1E] font-bold text-sm active:scale-[0.98] transition"
+              className="min-h-[44px] px-3 rounded-xl border border-[#1898AA]/40 bg-[#1898AA]/12 text-[#0F3544] dark:text-[#6EE0F0] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 active:scale-95 transition whitespace-nowrap"
             >
-              {t.close}
+              <RefreshCw className="w-4 h-4 shrink-0" />
+              <span>{t.replaceCard}</span>
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={handleClose}
+            className="min-h-[44px] px-3 rounded-xl bg-[#0F3544] dark:bg-[#F4B93B] text-white dark:text-[#131A1E] font-bold text-sm active:scale-[0.98] transition"
+          >
+            {t.close}
+          </button>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { RATING_TIERS, TRANSLATIONS } from '../i18n/translations';
@@ -18,6 +18,22 @@ export const RulesModal: React.FC<RulesModalProps> = ({ language, onClose }) => 
   const t = TRANSLATIONS[language];
   const tiers = RATING_TIERS[language];
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        soundEngine.playTap();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const handleClose = () => {
+    soundEngine.playTap();
+    onClose();
+  };
+
   const selectTab = (next: RulesTab) => {
     soundEngine.playTap();
     hapticsEngine.tap();
@@ -25,7 +41,12 @@ export const RulesModal: React.FC<RulesModalProps> = ({ language, onClose }) => 
   };
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.16 }}
+      onClick={handleClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -36,6 +57,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ language, onClose }) => 
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 12 }}
         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md max-h-[88dvh] flex flex-col rounded-2xl cardboard-panel overflow-hidden text-[#0F3544] dark:text-[#F1ECE1]"
       >
         {/* Header */}
@@ -43,10 +65,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ language, onClose }) => 
           <h2 className="font-display text-xl font-bold tracking-wide">{t.rules}</h2>
           <button
             type="button"
-            onClick={() => {
-              soundEngine.playTap();
-              onClose();
-            }}
+            onClick={handleClose}
             aria-label={t.close}
             className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >
@@ -54,7 +73,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ language, onClose }) => 
           </button>
         </div>
 
-        {/* Segmented tabs */}
+        {/* Segmented tabs with sliding spring indicator */}
         <div className="shrink-0 px-4 pt-3">
           <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0F3544]/8 dark:bg-black/30">
             {(
@@ -63,20 +82,30 @@ export const RulesModal: React.FC<RulesModalProps> = ({ language, onClose }) => 
                 ['draw', t.rulesTabDraw],
                 ['score', t.rulesTabScore],
               ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => selectTab(id)}
-                className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
-                  tab === id
-                    ? 'bg-[#F4B93B] text-[#131A1E] shadow-xs'
-                    : 'text-[#0F3544]/75 dark:text-[#F1ECE1]/70 hover:text-[#0F3544] dark:hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([id, label]) => {
+              const isActive = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => selectTab(id)}
+                  className={`relative min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'text-[#131A1E]'
+                      : 'text-[#0F3544]/75 dark:text-[#F1ECE1]/70 hover:text-[#0F3544] dark:hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="rules-tab-active"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-0 rounded-lg bg-[#F4B93B] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -202,16 +231,13 @@ export const RulesModal: React.FC<RulesModalProps> = ({ language, onClose }) => 
         <div className="shrink-0 px-4 py-3 border-t border-[#0F3544]/10 dark:border-white/10">
           <button
             type="button"
-            onClick={() => {
-              soundEngine.playTap();
-              onClose();
-            }}
+            onClick={handleClose}
             className="w-full min-h-[44px] rounded-xl bg-[#0F3544] dark:bg-[#F4B93B] text-white dark:text-[#131A1E] font-bold text-sm active:scale-[0.98] transition"
           >
             {t.close}
           </button>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 };

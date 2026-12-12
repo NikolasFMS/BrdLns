@@ -75,6 +75,7 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
 
   // Anti-flicker sequential hold-to-peek state
   const [peekPhase, setPeekPhase] = useState<PeekVisualPhase>('sheet');
+  const [peekDirection, setPeekDirection] = useState<'to_easel' | 'to_sheet'>('to_easel');
   const [isHoldingPeek, setIsHoldingPeek] = useState(false);
   const [peekCooldownActive, setPeekCooldownActive] = useState(false);
   const peekPhaseTimerRef = useRef<number | null>(null);
@@ -97,6 +98,8 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
   const showSeparateThumbnail = (easelMode === 'thumbnail' || isPaperMode) && easelLayers.length > 0;
   const hasEaselContent = easelLayers.length > 0;
   const canStartPeek = easelMode === 'hold_peek' && hasEaselContent && !peekCooldownActive;
+  const canReplaceWordOrCard = easelLayers.length === 0;
+  const canUndoStraight = !isPaperMode && mode === 'straight' && lines.length > 0;
 
   const startHoldPeek = useCallback(
     (e: React.PointerEvent) => {
@@ -104,6 +107,7 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
       e.preventDefault();
       isHoldingRef.current = true;
       setIsHoldingPeek(true);
+      setPeekDirection('to_easel');
       hapticsEngine.tap();
 
       if (peekPhaseTimerRef.current) window.clearTimeout(peekPhaseTimerRef.current);
@@ -125,6 +129,7 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
     if (!isHoldingRef.current) return;
     isHoldingRef.current = false;
     setIsHoldingPeek(false);
+    setPeekDirection('to_sheet');
 
     if (peekPhaseTimerRef.current) window.clearTimeout(peekPhaseTimerRef.current);
 
@@ -203,6 +208,7 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
   };
 
   const handleSelectReplacementWord = (idx: number) => {
+    if (!canReplaceWordOrCard) return;
     setLines([]);
     setCurve(null);
     setPhotoDataUrl(null);
@@ -210,6 +216,7 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
   };
 
   const handleReplaceCardAction = () => {
+    if (!canReplaceWordOrCard) return;
     setLines([]);
     setCurve(null);
     setPhotoDataUrl(null);
@@ -222,8 +229,8 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
       <div className="shrink-0 lg:col-span-5 lg:order-2 flex flex-col gap-2 sm:gap-3">
         {/* Secret Word Strip + Separate Mini-Easel Thumbnail (in Thumbnail or Paper Photo modes) */}
         <div className="flex items-stretch gap-2">
-          <div className="flex-1 min-w-0 cardboard-panel rounded-2xl px-3.5 py-2 sm:p-3.5 flex items-center justify-between gap-2">
-            <div className="min-w-0">
+          <div className="flex-1 min-w-0 cardboard-panel rounded-2xl px-3 py-2 sm:p-3.5 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#0F3544]/65 dark:text-[#F1ECE1]/65 font-mono-num">
                 <span className="truncate">{artistName}</span>
                 <span aria-hidden="true">·</span>
@@ -235,7 +242,8 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
                 <span className="font-mono-num text-xs font-bold text-[#1898AA] dark:text-[#6EE0F0] shrink-0">
                   #{wordNumber}
                 </span>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#0F3544] dark:text-[#F4B93B] truncate">
+                {/* Never truncate the secret word — wrap cleanly with fluid typography */}
+                <h1 className="font-display text-[clamp(1.2rem,5vw,1.875rem)] leading-[1.12] font-bold tracking-wide text-[#0F3544] dark:text-[#F4B93B] break-words">
                   {secretWord}
                 </h1>
               </div>
@@ -249,16 +257,17 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
                 setShowCardModal(true);
               }}
               aria-label={t.viewCardWords}
-              className="shrink-0 min-h-[40px] px-2.5 rounded-xl border border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0F3544]/10 dark:hover:bg-white/12 active:scale-95 transition whitespace-nowrap"
+              title={t.viewCardWords}
+              className="shrink-0 min-h-[40px] min-w-[40px] sm:px-2.5 rounded-xl border border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0F3544]/10 dark:hover:bg-white/12 active:scale-95 transition whitespace-nowrap"
             >
               <ListOrdered className="w-4 h-4 shrink-0 text-[#1898AA] dark:text-[#6EE0F0]" />
-              <span>{t.viewCardWords}</span>
+              <span className="hidden sm:inline">{t.viewCardWords}</span>
             </button>
           </div>
 
           {/* Mobile Separate Mini-Easel Thumbnail */}
           {showSeparateThumbnail && (
-            <div className="lg:hidden shrink-0 w-[68px] sm:w-[76px] flex items-center justify-center">
+            <div className="lg:hidden shrink-0 w-[64px] sm:w-[76px] flex items-center justify-center">
               <EaselCanvas layers={easelLayers} compact />
             </div>
           )}
@@ -281,43 +290,55 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
           </div>
         )}
 
-        {/* Digital Drawing Mode Switcher */}
+        {/* Digital Drawing Mode Switcher with smooth sliding layoutId pill */}
         {!isPaperMode ? (
           <div className="flex items-center justify-between gap-2">
             <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0F3544]/8 dark:bg-black/35 border border-[#0F3544]/10 dark:border-white/8">
               <button
                 type="button"
                 onClick={() => handleModeSwitch('straight')}
-                className={`min-h-[40px] px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                className={`relative min-h-[38px] px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                   mode === 'straight'
-                    ? 'bg-[#F4B93B] text-[#131A1E] shadow-xs'
+                    ? 'text-[#131A1E]'
                     : 'text-[#0F3544]/75 dark:text-[#F1ECE1]/70'
                 }`}
               >
-                <Minus className="w-4 h-4 -rotate-45 shrink-0" />
-                <span>{t.modeStraight}</span>
+                {mode === 'straight' && (
+                  <motion.span
+                    layoutId="draw-mode-active"
+                    transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                    className="absolute inset-0 rounded-lg bg-[#F4B93B] shadow-xs"
+                  />
+                )}
+                <Minus className="relative z-10 w-4 h-4 -rotate-45 shrink-0" />
+                <span className="relative z-10">{t.modeStraight}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleModeSwitch('curve')}
-                className={`min-h-[40px] px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                className={`relative min-h-[38px] px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                   mode === 'curve'
-                    ? 'bg-[#1898AA] text-white shadow-xs'
+                    ? 'text-white'
                     : 'text-[#0F3544]/75 dark:text-[#F1ECE1]/70'
                 }`}
               >
-                <Spline className="w-4 h-4 shrink-0" />
-                <span>{t.modeCurve}</span>
+                {mode === 'curve' && (
+                  <motion.span
+                    layoutId="draw-mode-active"
+                    transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                    className="absolute inset-0 rounded-lg bg-[#1898AA] shadow-xs"
+                  />
+                )}
+                <Spline className="relative z-10 w-4 h-4 shrink-0" />
+                <span className="relative z-10">{t.modeCurve}</span>
               </button>
             </div>
 
             <div className="shrink-0 text-right font-mono-num text-xs font-bold text-[#0F3544]/80 dark:text-[#F1ECE1]/80 px-1 whitespace-nowrap">
               {mode === 'straight' ? (
-                <span>
-                  {t.linesDrawn}: {lines.length}/2
-                </span>
+                <span>{lines.length}/2</span>
               ) : (
-                <span>{curve ? t.curveReady : t.curveEmpty}</span>
+                <span>{curve ? '1/1' : '0/1'}</span>
               )}
             </div>
           </div>
@@ -327,47 +348,59 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
           </p>
         )}
 
-        {/* Desktop Action Buttons */}
+        {/* Desktop Action Buttons (consistent Undo + Clear + optional Hold-to-Peek) */}
         <div className="hidden lg:flex flex-col gap-2.5 pt-1">
-          <div className={`grid gap-2 ${easelMode === 'hold_peek' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {easelMode === 'hold_peek' && (
+          {easelMode === 'hold_peek' && (
+            <button
+              type="button"
+              disabled={!canStartPeek && !isHoldingPeek}
+              onPointerDown={startHoldPeek}
+              onPointerUp={endHoldPeek}
+              onPointerLeave={endHoldPeek}
+              onPointerCancel={endHoldPeek}
+              className={`relative overflow-hidden min-h-[46px] px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 border transition select-none whitespace-nowrap ${
+                !hasEaselContent
+                  ? 'opacity-40 border-[#0F3544]/10 dark:border-white/10 cursor-not-allowed'
+                  : peekCooldownActive
+                  ? 'opacity-65 border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/6 dark:bg-white/6 cursor-not-allowed'
+                  : isHoldingPeek
+                  ? 'bg-[#1898AA] text-white border-[#1898AA]'
+                  : 'border-[#0F3544]/18 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] hover:bg-[#0F3544]/10 dark:hover:bg-white/10'
+              }`}
+            >
+              {peekCooldownActive ? (
+                <Clock className="w-4 h-4 shrink-0" />
+              ) : (
+                <Eye className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {!hasEaselContent
+                  ? t.easelEmptyHint
+                  : peekCooldownActive
+                  ? t.peekCooldown
+                  : t.holdToPeekHint}
+              </span>
+              {peekCooldownActive && (
+                <motion.span
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
+                  transition={{ duration: PEEK_COOLDOWN_MS / 1000, ease: 'linear' }}
+                  className="absolute bottom-0 inset-x-0 h-1 bg-[#1898AA] origin-left"
+                />
+              )}
+            </button>
+          )}
+
+          <div className={`grid gap-2 ${!isPaperMode && mode === 'straight' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {!isPaperMode && mode === 'straight' && (
               <button
                 type="button"
-                disabled={!canStartPeek && !isHoldingPeek}
-                onPointerDown={startHoldPeek}
-                onPointerUp={endHoldPeek}
-                onPointerLeave={endHoldPeek}
-                onPointerCancel={endHoldPeek}
-                className={`relative overflow-hidden min-h-[46px] px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 border transition select-none whitespace-nowrap ${
-                  !hasEaselContent
-                    ? 'opacity-40 border-[#0F3544]/10 dark:border-white/10 cursor-not-allowed'
-                    : peekCooldownActive
-                    ? 'opacity-65 border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/6 dark:bg-white/6 cursor-not-allowed'
-                    : isHoldingPeek
-                    ? 'bg-[#1898AA] text-white border-[#1898AA]'
-                    : 'border-[#0F3544]/18 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] hover:bg-[#0F3544]/10 dark:hover:bg-white/10'
-                }`}
+                onClick={handleUndoStraight}
+                disabled={!canUndoStraight}
+                className="min-h-[46px] px-3 rounded-xl border border-[#0F3544]/18 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-[#0F3544]/10 dark:hover:bg-white/10 active:scale-[0.98] transition whitespace-nowrap"
               >
-                {peekCooldownActive ? (
-                  <Clock className="w-4 h-4 shrink-0" />
-                ) : (
-                  <Eye className="w-4 h-4 shrink-0" />
-                )}
-                <span>
-                  {!hasEaselContent
-                    ? t.easelEmptyHint
-                    : peekCooldownActive
-                    ? t.peekCooldown
-                    : t.holdToPeekHint}
-                </span>
-                {peekCooldownActive && (
-                  <motion.span
-                    initial={{ scaleX: 1 }}
-                    animate={{ scaleX: 0 }}
-                    transition={{ duration: PEEK_COOLDOWN_MS / 1000, ease: 'linear' }}
-                    className="absolute bottom-0 inset-x-0 h-1 bg-[#1898AA] origin-left"
-                  />
-                )}
+                <Undo2 className="w-4 h-4 shrink-0" />
+                <span>{t.undoLine}</span>
               </button>
             )}
 
@@ -399,8 +432,8 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
         <div
           className={`relative w-full ${
             isPaperMode && photoDataUrl
-              ? 'max-w-[min(90vw,calc(100dvh-348px))] sm:max-w-[min(82vw,calc(100dvh-360px))] lg:max-w-[min(450px,calc(100dvh-220px))]'
-              : 'max-w-[min(92vw,calc(100dvh-262px))] sm:max-w-[min(86vw,calc(100dvh-276px))] lg:max-w-[min(510px,calc(100dvh-132px))]'
+              ? 'max-w-[min(90vw,calc(100dvh-356px))] sm:max-w-[min(82vw,calc(100dvh-368px))] lg:max-w-[min(450px,calc(100dvh-220px))]'
+              : 'max-w-[min(92vw,calc(100dvh-272px))] sm:max-w-[min(86vw,calc(100dvh-282px))] lg:max-w-[min(510px,calc(100dvh-132px))]'
           }`}
         >
           {isPaperMode ? (
@@ -417,6 +450,9 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
               easelLayers={easelLayers}
               peekPhase={easelMode === 'hold_peek' ? peekPhase : 'sheet'}
               peekingBannerText={t.peekingBanner}
+              peekTransitionText={
+                peekDirection === 'to_easel' ? t.peekSwitchingToEasel : t.peekSwitchingToSheet
+              }
               onLinesChange={setLines}
               onCurveChange={setCurve}
               onValidationError={handleValidationError}
@@ -442,29 +478,30 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
         </div>
       </div>
 
-      {/* Mobile Bottom Thumb-Zone Action Controls */}
-      <div className="shrink-0 lg:hidden grid grid-cols-12 gap-2 pt-0.5">
-        {/* Undo / Clear */}
+      {/* Mobile Bottom Thumb-Zone Action Controls (Icon buttons for Undo/Clear so primary text never clips) */}
+      <div className="shrink-0 lg:hidden flex items-center gap-2 pt-0.5">
+        {!isPaperMode && mode === 'straight' && (
+          <button
+            type="button"
+            onClick={handleUndoStraight}
+            disabled={!canUndoStraight}
+            aria-label={t.undoLine}
+            title={t.undoLine}
+            className="shrink-0 min-h-[48px] min-w-[46px] px-2.5 rounded-xl border border-[#0F3544]/16 dark:border-white/14 bg-[#FBF9F4] dark:bg-[#1B252B] text-[#0F3544] dark:text-[#F1ECE1] flex items-center justify-center disabled:opacity-35 active:scale-95 transition"
+          >
+            <Undo2 className="w-[18px] h-[18px] shrink-0" />
+          </button>
+        )}
+
         <button
           type="button"
-          onClick={!isPaperMode && mode === 'straight' && lines.length === 2 ? handleUndoStraight : handleClear}
+          onClick={handleClear}
           disabled={!hasValidDrawing}
-          aria-label={!isPaperMode && mode === 'straight' && lines.length === 2 ? t.undoLine : t.clearSheet}
-          className={`${
-            easelMode === 'hold_peek' ? 'col-span-3' : 'col-span-4'
-          } min-h-[50px] px-2 rounded-xl border border-[#0F3544]/16 dark:border-white/14 bg-[#FBF9F4] dark:bg-[#1B252B] text-[#0F3544] dark:text-[#F1ECE1] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-35 active:scale-95 transition whitespace-nowrap`}
+          aria-label={t.clearSheet}
+          title={t.clearSheet}
+          className="shrink-0 min-h-[48px] min-w-[46px] px-2.5 rounded-xl border border-[#0F3544]/16 dark:border-white/14 bg-[#FBF9F4] dark:bg-[#1B252B] text-[#0F3544] dark:text-[#F1ECE1] flex items-center justify-center disabled:opacity-35 active:scale-95 transition"
         >
-          {!isPaperMode && mode === 'straight' && lines.length === 2 ? (
-            <>
-              <Undo2 className="w-4 h-4 shrink-0" />
-              <span>{t.undoLine}</span>
-            </>
-          ) : (
-            <>
-              <Trash2 className="w-4 h-4 shrink-0" />
-              <span>{t.clearSheet}</span>
-            </>
-          )}
+          <Trash2 className="w-[18px] h-[18px] shrink-0" />
         </button>
 
         {/* Hold to Peek Easel (with deliberate delay & anti-flicker cooldown bar) */}
@@ -476,7 +513,8 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
             onPointerUp={endHoldPeek}
             onPointerLeave={endHoldPeek}
             onPointerCancel={endHoldPeek}
-            className={`relative overflow-hidden col-span-4 min-h-[50px] px-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 select-none canvas-lock transition whitespace-nowrap ${
+            aria-label={t.holdToPeekHint}
+            className={`relative overflow-hidden shrink-0 min-h-[48px] px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 select-none canvas-lock transition whitespace-nowrap ${
               !hasEaselContent
                 ? 'border-[#0F3544]/10 dark:border-white/10 opacity-35 cursor-not-allowed'
                 : peekCooldownActive
@@ -503,14 +541,12 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
           </button>
         )}
 
-        {/* Place on Easel CTA */}
+        {/* Place on Easel CTA — always fills remaining width with clean single-line text */}
         <button
           type="button"
           disabled={!hasValidDrawing}
           onClick={handleCommit}
-          className={`${
-            easelMode === 'hold_peek' ? 'col-span-5' : 'col-span-8'
-          } min-h-[50px] px-3 rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] disabled:opacity-35 text-[#131A1E] font-bold text-sm flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] transition whitespace-nowrap`}
+          className="flex-1 min-w-0 min-h-[48px] px-3 rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] disabled:opacity-35 text-[#131A1E] font-bold text-sm flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] transition whitespace-nowrap"
         >
           <Check className="w-4 h-4 stroke-[2.75] shrink-0" />
           <span>{t.placeOnEasel}</span>
@@ -525,7 +561,8 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
             cardId={cardId}
             activeWordIndex={wordNumber - 1}
             usedWordsOnCard={usedWordsOnCard}
-            allowReplace
+            allowReplace={canReplaceWordOrCard}
+            lockedReason={!canReplaceWordOrCard ? t.cardWordsLockedHint : undefined}
             onSelectWord={handleSelectReplacementWord}
             onReplaceCard={handleReplaceCardAction}
             onClose={() => setShowCardModal(false)}

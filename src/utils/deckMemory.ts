@@ -108,6 +108,18 @@ export function drawNextCard(
 }
 
 /**
+ * Marks a card as seen in the current pass without marking any of its words as played,
+ * preventing skipped cards from immediately reappearing when tapping "New Card".
+ */
+export function markCardSeenInPass(memory: DeckMemory, cardId: number): DeckMemory {
+  if (memory.usedCardsInPass.includes(cardId)) return memory;
+  return {
+    ...memory,
+    usedCardsInPass: [...memory.usedCardsInPass, cardId],
+  };
+}
+
+/**
  * Marks a card and word as played so neither the card (until pass ends)
  * nor the word (until all 546 words end) repeats.
  */
