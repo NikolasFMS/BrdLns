@@ -11,7 +11,7 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import type { Language, Point } from '../types/game';
 import { hapticsEngine } from '../utils/haptics';
-import { captureSquareSnapshot, extractLinesFromPaper } from '../utils/photoProcessor';
+import { captureSquareSnapshot, extractLinesToCanvas } from '../utils/photoProcessor';
 import { soundEngine } from '../utils/sound';
 
 const PHOTO_CANVAS_SIZE = 600;
@@ -28,6 +28,31 @@ interface PaperPhotoCaptureProps {
   onPhotoChange: (dataUrl: string | null) => void;
 }
 
+function drawEraserPath(ctx: CanvasRenderingContext2D, stroke: EraserStroke) {
+  if (stroke.points.length === 0) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.strokeStyle = 'rgba(0,0,0,1)';
+  ctx.fillStyle = 'rgba(0,0,0,1)';
+  ctx.lineWidth = stroke.size;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (stroke.points.length === 1) {
+    ctx.beginPath();
+    ctx.arc(stroke.points[0].x, stroke.points[0].y, stroke.size / 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+    for (let i = 1; i < stroke.points.length; i++) {
+      ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
   language,
   extractedPhotoUrl,
@@ -39,8 +64,9 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const rawSnapshotRef = useRef<HTMLCanvasElement | null>(null);
-  const baseExtractedImgRef = useRef<HTMLImageElement | null>(null);
+  const baseExtractedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const editCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevExtractedUrlRef = useRef<string | null>(extractedPhotoUrl);
 
   const isErasingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
@@ -52,97 +78,99 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
   const [eraserSize, setEraserSize] = useState<number>(ERASER_SIZES[1]);
   const [eraserStrokes, setEraserStrokes] = useState<EraserStroke[]>([]);
   const [hasSnapshot, setHasSnapshot] = useState(Boolean(extractedPhotoUrl));
+  const [extractVersion, setExtractVersion] = useState(0);
 
-  // Sync if parent clears photo externally
+  // Only reset internal snapshot when parent explicitly clears a previously non-null photo
   useEffect(() => {
-    if (!extractedPhotoUrl && hasSnapshot) {
+    const prev = prevExtractedUrlRef.current;
+    prevExtractedUrlRef.current = extractedPhotoUrl;
+    if (prev !== null && extractedPhotoUrl === null) {
       rawSnapshotRef.current = null;
-      baseExtractedImgRef.current = null;
+      baseExtractedCanvasRef.current = null;
+      currentStrokeRef.current = null;
       setEraserStrokes([]);
       setHasSnapshot(false);
     }
-  }, [extractedPhotoUrl, hasSnapshot]);
+  }, [extractedPhotoUrl]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     setCameraReady(false);
   }, []);
 
-  const startCamera = useCallback(async () => {
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError(true);
+  useEffect(() => {
+    if (hasSnapshot) {
+      stopCamera();
       return;
     }
-    try {
-      setCameraError(false);
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1080 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-        setCameraReady(true);
-      }
-    } catch {
-      setCameraError(true);
-    }
-  }, []);
 
-  useEffect(() => {
-    if (!hasSnapshot) {
-      startCamera();
-    } else {
-      stopCamera();
-    }
+    let cancelled = false;
+
+    const initCamera = async () => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        if (!cancelled) setCameraError(true);
+        return;
+      }
+      try {
+        if (!cancelled) setCameraError(false);
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1080 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          await video.play();
+          if (cancelled) return;
+          if (video.videoWidth > 0 && video.videoHeight > 0) {
+            setCameraReady(true);
+          } else {
+            const onReady = () => {
+              if (!cancelled && video.videoWidth > 0) {
+                setCameraReady(true);
+              }
+            };
+            video.addEventListener('loadedmetadata', onReady, { once: true });
+            video.addEventListener('loadeddata', onReady, { once: true });
+            video.addEventListener('playing', onReady, { once: true });
+          }
+        }
+      } catch {
+        if (!cancelled) setCameraError(true);
+      }
+    };
+
+    initCamera();
+
     return () => {
+      cancelled = true;
       stopCamera();
     };
-  }, [hasSnapshot, startCamera, stopCamera]);
+  }, [hasSnapshot, stopCamera]);
 
-  const drawEraserPath = (ctx: CanvasRenderingContext2D, stroke: EraserStroke) => {
-    if (stroke.points.length === 0) return;
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.strokeStyle = 'rgba(0,0,0,1)';
-    ctx.fillStyle = 'rgba(0,0,0,1)';
-    ctx.lineWidth = stroke.size;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    if (stroke.points.length === 1) {
-      ctx.beginPath();
-      ctx.arc(stroke.points[0].x, stroke.points[0].y, stroke.size / 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
-      for (let i = 1; i < stroke.points.length; i++) {
-        ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-  };
-
-  const renderCompositeAndEmit = useCallback(
-    (strokes: EraserStroke[], emit = true) => {
-      const canvas = editCanvasRef.current;
-      const baseImg = baseExtractedImgRef.current;
-      if (!canvas || !baseImg) return;
-      const ctx = canvas.getContext('2d');
+  const composeToCanvas = useCallback(
+    (targetCanvas: HTMLCanvasElement, baseCanvas: HTMLCanvasElement, strokes: EraserStroke[]) => {
+      const ctx = targetCanvas.getContext('2d');
       if (!ctx) return;
-
       ctx.clearRect(0, 0, PHOTO_CANVAS_SIZE, PHOTO_CANVAS_SIZE);
-      ctx.drawImage(baseImg, 0, 0, PHOTO_CANVAS_SIZE, PHOTO_CANVAS_SIZE);
+      ctx.drawImage(baseCanvas, 0, 0, PHOTO_CANVAS_SIZE, PHOTO_CANVAS_SIZE);
 
       for (const stroke of strokes) {
         drawEraserPath(ctx, stroke);
@@ -150,49 +178,58 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
       if (currentStrokeRef.current) {
         drawEraserPath(ctx, currentStrokeRef.current);
       }
+    },
+    []
+  );
 
+  const renderCompositeAndEmit = useCallback(
+    (strokes: EraserStroke[], emit = true) => {
+      const canvas = editCanvasRef.current;
+      const baseCanvas = baseExtractedCanvasRef.current;
+      if (!canvas || !baseCanvas) return;
+
+      composeToCanvas(canvas, baseCanvas, strokes);
       if (emit) {
         onPhotoChange(canvas.toDataURL('image/png'));
       }
     },
-    [onPhotoChange]
+    [composeToCanvas, onPhotoChange]
   );
 
-  const extractAndLoad = useCallback(
-    (snapshot: HTMLCanvasElement, sens: number, strokesToKeep: EraserStroke[]) => {
-      rawSnapshotRef.current = snapshot;
-      const transparentPng = extractLinesFromPaper(snapshot, sens);
-      if (!transparentPng) return;
-
-      const img = new Image();
-      img.onload = () => {
-        baseExtractedImgRef.current = img;
-        setHasSnapshot(true);
-        // Wait a frame if canvas is just mounting, then paint + emit
-        window.requestAnimationFrame(() => {
-          renderCompositeAndEmit(strokesToKeep, true);
-        });
-      };
-      img.src = transparentPng;
-    },
-    [renderCompositeAndEmit]
-  );
-
-  // Re-render when strokes array changes (undo / reset)
+  // Paint onto editCanvas whenever snapshot appears, sensitivity re-extracts, or eraser strokes update
   useEffect(() => {
-    if (hasSnapshot && baseExtractedImgRef.current) {
+    if (hasSnapshot && baseExtractedCanvasRef.current && editCanvasRef.current) {
       renderCompositeAndEmit(eraserStrokes, true);
     }
-  }, [eraserStrokes, hasSnapshot, renderCompositeAndEmit]);
+  }, [hasSnapshot, extractVersion, eraserStrokes, renderCompositeAndEmit]);
+
+  const commitNewSnapshot = useCallback(
+    (snapshot: HTMLCanvasElement, sens: number) => {
+      const extractedCanvas = extractLinesToCanvas(snapshot, sens);
+      if (!extractedCanvas) return;
+
+      rawSnapshotRef.current = snapshot;
+      baseExtractedCanvasRef.current = extractedCanvas;
+      currentStrokeRef.current = null;
+
+      stopCamera();
+      setEraserStrokes([]);
+      setHasSnapshot(true);
+      setExtractVersion((v) => v + 1);
+      // Emit immediately in the same tick so parent state & edit view switch together on the first tap
+      onPhotoChange(extractedCanvas.toDataURL('image/png'));
+    },
+    [onPhotoChange, stopCamera]
+  );
 
   const handleSnapFromVideo = () => {
-    if (!videoRef.current || !cameraReady) return;
-    const snapshot = captureSquareSnapshot(videoRef.current);
+    const video = videoRef.current;
+    if (!video || !cameraReady || video.videoWidth === 0 || video.videoHeight === 0) return;
+    const snapshot = captureSquareSnapshot(video);
     if (!snapshot) return;
     soundEngine.playStrokeCommit();
     hapticsEngine.commit();
-    setEraserStrokes([]);
-    extractAndLoad(snapshot, sensitivity, []);
+    commitNewSnapshot(snapshot, sensitivity);
   };
 
   const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -206,8 +243,7 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
         if (!snapshot) return;
         soundEngine.playStrokeCommit();
         hapticsEngine.commit();
-        setEraserStrokes([]);
-        extractAndLoad(snapshot, sensitivity, []);
+        commitNewSnapshot(snapshot, sensitivity);
       };
       if (typeof reader.result === 'string') {
         img.src = reader.result;
@@ -220,7 +256,10 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
   const handleSensitivityChange = (nextVal: number) => {
     setSensitivity(nextVal);
     if (rawSnapshotRef.current) {
-      extractAndLoad(rawSnapshotRef.current, nextVal, eraserStrokes);
+      const extractedCanvas = extractLinesToCanvas(rawSnapshotRef.current, nextVal);
+      if (!extractedCanvas) return;
+      baseExtractedCanvasRef.current = extractedCanvas;
+      setExtractVersion((v) => v + 1);
     }
   };
 
@@ -228,7 +267,8 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
     soundEngine.playErase();
     hapticsEngine.tap();
     rawSnapshotRef.current = null;
-    baseExtractedImgRef.current = null;
+    baseExtractedCanvasRef.current = null;
+    currentStrokeRef.current = null;
     setEraserStrokes([]);
     setHasSnapshot(false);
     onPhotoChange(null);
@@ -306,6 +346,7 @@ export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
             {!cameraError ? (
               <video
                 ref={videoRef}
+                autoPlay
                 playsInline
                 muted
                 className="w-full h-full object-cover"
