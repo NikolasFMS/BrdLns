@@ -1,0 +1,482 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  Eraser,
+  RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Undo2,
+  Upload,
+} from 'lucide-react';
+import { TRANSLATIONS } from '../i18n/translations';
+import type { Language, Point } from '../types/game';
+import { hapticsEngine } from '../utils/haptics';
+import { captureSquareSnapshot, extractLinesFromPaper } from '../utils/photoProcessor';
+import { soundEngine } from '../utils/sound';
+
+const PHOTO_CANVAS_SIZE = 600;
+const ERASER_SIZES = [22, 42, 68] as const;
+
+interface EraserStroke {
+  size: number;
+  points: Point[];
+}
+
+interface PaperPhotoCaptureProps {
+  language: Language;
+  extractedPhotoUrl: string | null;
+  onPhotoChange: (dataUrl: string | null) => void;
+}
+
+export const PaperPhotoCapture: React.FC<PaperPhotoCaptureProps> = ({
+  language,
+  extractedPhotoUrl,
+  onPhotoChange,
+}) => {
+  const t = TRANSLATIONS[language];
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const rawSnapshotRef = useRef<HTMLCanvasElement | null>(null);
+  const baseExtractedImgRef = useRef<HTMLImageElement | null>(null);
+  const editCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const isErasingRef = useRef(false);
+  const activePointerIdRef = useRef<number | null>(null);
+  const currentStrokeRef = useRef<EraserStroke | null>(null);
+
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState(false);
+  const [sensitivity, setSensitivity] = useState(55);
+  const [eraserSize, setEraserSize] = useState<number>(ERASER_SIZES[1]);
+  const [eraserStrokes, setEraserStrokes] = useState<EraserStroke[]>([]);
+  const [hasSnapshot, setHasSnapshot] = useState(Boolean(extractedPhotoUrl));
+
+  // Sync if parent clears photo externally
+  useEffect(() => {
+    if (!extractedPhotoUrl && hasSnapshot) {
+      rawSnapshotRef.current = null;
+      baseExtractedImgRef.current = null;
+      setEraserStrokes([]);
+      setHasSnapshot(false);
+    }
+  }, [extractedPhotoUrl, hasSnapshot]);
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCameraReady(false);
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(true);
+      return;
+    }
+    try {
+      setCameraError(false);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1080 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+        setCameraReady(true);
+      }
+    } catch {
+      setCameraError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasSnapshot) {
+      startCamera();
+    } else {
+      stopCamera();
+    }
+    return () => {
+      stopCamera();
+    };
+  }, [hasSnapshot, startCamera, stopCamera]);
+
+  const drawEraserPath = (ctx: CanvasRenderingContext2D, stroke: EraserStroke) => {
+    if (stroke.points.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.strokeStyle = 'rgba(0,0,0,1)';
+    ctx.fillStyle = 'rgba(0,0,0,1)';
+    ctx.lineWidth = stroke.size;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (stroke.points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(stroke.points[0].x, stroke.points[0].y, stroke.size / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+      for (let i = 1; i < stroke.points.length; i++) {
+        ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  const renderCompositeAndEmit = useCallback(
+    (strokes: EraserStroke[], emit = true) => {
+      const canvas = editCanvasRef.current;
+      const baseImg = baseExtractedImgRef.current;
+      if (!canvas || !baseImg) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, PHOTO_CANVAS_SIZE, PHOTO_CANVAS_SIZE);
+      ctx.drawImage(baseImg, 0, 0, PHOTO_CANVAS_SIZE, PHOTO_CANVAS_SIZE);
+
+      for (const stroke of strokes) {
+        drawEraserPath(ctx, stroke);
+      }
+      if (currentStrokeRef.current) {
+        drawEraserPath(ctx, currentStrokeRef.current);
+      }
+
+      if (emit) {
+        onPhotoChange(canvas.toDataURL('image/png'));
+      }
+    },
+    [onPhotoChange]
+  );
+
+  const extractAndLoad = useCallback(
+    (snapshot: HTMLCanvasElement, sens: number, strokesToKeep: EraserStroke[]) => {
+      rawSnapshotRef.current = snapshot;
+      const transparentPng = extractLinesFromPaper(snapshot, sens);
+      if (!transparentPng) return;
+
+      const img = new Image();
+      img.onload = () => {
+        baseExtractedImgRef.current = img;
+        setHasSnapshot(true);
+        // Wait a frame if canvas is just mounting, then paint + emit
+        window.requestAnimationFrame(() => {
+          renderCompositeAndEmit(strokesToKeep, true);
+        });
+      };
+      img.src = transparentPng;
+    },
+    [renderCompositeAndEmit]
+  );
+
+  // Re-render when strokes array changes (undo / reset)
+  useEffect(() => {
+    if (hasSnapshot && baseExtractedImgRef.current) {
+      renderCompositeAndEmit(eraserStrokes, true);
+    }
+  }, [eraserStrokes, hasSnapshot, renderCompositeAndEmit]);
+
+  const handleSnapFromVideo = () => {
+    if (!videoRef.current || !cameraReady) return;
+    const snapshot = captureSquareSnapshot(videoRef.current);
+    if (!snapshot) return;
+    soundEngine.playStrokeCommit();
+    hapticsEngine.commit();
+    setEraserStrokes([]);
+    extractAndLoad(snapshot, sensitivity, []);
+  };
+
+  const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const snapshot = captureSquareSnapshot(img);
+        if (!snapshot) return;
+        soundEngine.playStrokeCommit();
+        hapticsEngine.commit();
+        setEraserStrokes([]);
+        extractAndLoad(snapshot, sensitivity, []);
+      };
+      if (typeof reader.result === 'string') {
+        img.src = reader.result;
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleSensitivityChange = (nextVal: number) => {
+    setSensitivity(nextVal);
+    if (rawSnapshotRef.current) {
+      extractAndLoad(rawSnapshotRef.current, nextVal, eraserStrokes);
+    }
+  };
+
+  const handleRetake = () => {
+    soundEngine.playErase();
+    hapticsEngine.tap();
+    rawSnapshotRef.current = null;
+    baseExtractedImgRef.current = null;
+    setEraserStrokes([]);
+    setHasSnapshot(false);
+    onPhotoChange(null);
+  };
+
+  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
+    const canvas = editCanvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * PHOTO_CANVAS_SIZE,
+      y: ((e.clientY - rect.top) / rect.height) * PHOTO_CANVAS_SIZE,
+    };
+  };
+
+  const handleEraseDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!hasSnapshot || activePointerIdRef.current !== null) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointerIdRef.current = e.pointerId;
+    isErasingRef.current = true;
+
+    const pt = getCanvasPoint(e);
+    currentStrokeRef.current = { size: eraserSize, points: [pt] };
+    renderCompositeAndEmit(eraserStrokes, false);
+  };
+
+  const handleEraseMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isErasingRef.current || activePointerIdRef.current !== e.pointerId || !currentStrokeRef.current) {
+      return;
+    }
+    e.preventDefault();
+    const pt = getCanvasPoint(e);
+    currentStrokeRef.current.points.push(pt);
+    renderCompositeAndEmit(eraserStrokes, false);
+  };
+
+  const handleEraseEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isErasingRef.current || activePointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    isErasingRef.current = false;
+    activePointerIdRef.current = null;
+
+    if (currentStrokeRef.current) {
+      const committed = currentStrokeRef.current;
+      currentStrokeRef.current = null;
+      hapticsEngine.tap();
+      setEraserStrokes((prev) => [...prev, committed]);
+    }
+  };
+
+  return (
+    <div className="w-full flex flex-col gap-1.5">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleFilePicked}
+        className="hidden"
+      />
+
+      {/* Square Viewfinder OR Interactive Pixel-Eraser Canvas */}
+      <div className="relative w-full aspect-square rounded-2xl overflow-hidden acrylic-sheet">
+        {!hasSnapshot ? (
+          <>
+            {!cameraError ? (
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center p-5 text-center text-[#0F3544] bg-[#F4F1E8] gap-3">
+                <Camera className="w-10 h-10 opacity-40" />
+                <p className="text-xs sm:text-sm font-medium opacity-75 max-w-[230px]">
+                  {t.cameraUnavailable}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#0F3544] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{t.uploadPhotoBtn}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="pointer-events-none absolute inset-4 border-2 border-dashed border-[#F4B93B]/75 rounded-xl" />
+
+            {!cameraError && (
+              <div className="absolute bottom-2.5 inset-x-2.5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[40px] px-3 rounded-xl bg-[#131A1E]/80 backdrop-blur-xs text-white text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{t.uploadPhotoBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!cameraReady}
+                  onClick={handleSnapFromVideo}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#F4B93B] text-[#131A1E] text-xs font-bold inline-flex items-center gap-1.5 shadow-lg disabled:opacity-45 active:scale-95 transition"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>{t.takePhotoBtn}</span>
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          /* Interactive Eraser Canvas over subtle transparency checkerboard */
+          <div className="relative w-full h-full bg-[#F9F8F3]">
+            <div
+              className="absolute inset-0 opacity-28 pointer-events-none"
+              style={{
+                backgroundImage:
+                  'linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)',
+                backgroundSize: '20px 20px',
+                backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
+              }}
+            />
+
+            <canvas
+              ref={editCanvasRef}
+              width={PHOTO_CANVAS_SIZE}
+              height={PHOTO_CANVAS_SIZE}
+              onPointerDown={handleEraseDown}
+              onPointerMove={handleEraseMove}
+              onPointerUp={handleEraseEnd}
+              onPointerCancel={handleEraseEnd}
+              className="relative w-full h-full block canvas-lock cursor-cell"
+            />
+
+            <button
+              type="button"
+              onClick={handleRetake}
+              className="absolute top-2 right-2 min-h-[34px] px-2.5 rounded-xl bg-[#131A1E]/85 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow active:scale-95 transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{t.retakePhotoBtn}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Compact Photo Cleanup Toolbar: Eraser Brush + Undo + Contrast Slider */}
+      {hasSnapshot && (
+        <div className="space-y-1.5">
+          {/* Eraser size & undo/restore row */}
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#0F3544]/6 dark:bg-white/6">
+            <div className="flex items-center gap-1.5">
+              <Eraser className="w-3.5 h-3.5 text-[#1898AA] dark:text-[#6EE0F0] shrink-0" />
+              <span className="text-[11px] font-semibold text-[#0F3544]/80 dark:text-[#F1ECE1]/80 whitespace-nowrap">
+                {t.eraserSizeLabel}
+              </span>
+              <div className="flex items-center gap-1 ml-1">
+                {ERASER_SIZES.map((sz, i) => {
+                  const dotPx = i === 0 ? 'w-2 h-2' : i === 1 ? 'w-3 h-3' : 'w-4 h-4';
+                  const active = eraserSize === sz;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playTap();
+                        hapticsEngine.tap();
+                        setEraserSize(sz);
+                      }}
+                      aria-label={`${t.eraserSizeLabel} ${i + 1}`}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition ${
+                        active
+                          ? 'bg-[#F4B93B] text-[#131A1E] shadow-xs'
+                          : 'bg-[#0F3544]/10 dark:bg-white/10 text-[#0F3544] dark:text-[#F1ECE1]'
+                      }`}
+                    >
+                      <span className={`rounded-full bg-current ${dotPx}`} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={eraserStrokes.length === 0}
+                onClick={() => {
+                  soundEngine.playTap();
+                  hapticsEngine.tap();
+                  setEraserStrokes((prev) => prev.slice(0, -1));
+                }}
+                aria-label={t.eraserUndo}
+                className="min-h-[30px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 bg-[#0F3544]/10 dark:bg-white/10 text-[#0F3544] dark:text-[#F1ECE1] disabled:opacity-30 active:scale-95 transition whitespace-nowrap"
+              >
+                <Undo2 className="w-3 h-3" />
+                <span className="hidden sm:inline">{t.eraserUndo}</span>
+              </button>
+              <button
+                type="button"
+                disabled={eraserStrokes.length === 0}
+                onClick={() => {
+                  soundEngine.playErase();
+                  hapticsEngine.tap();
+                  setEraserStrokes([]);
+                }}
+                aria-label={t.eraserReset}
+                className="min-h-[30px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 bg-[#0F3544]/10 dark:bg-white/10 text-[#0F3544] dark:text-[#F1ECE1] disabled:opacity-30 active:scale-95 transition whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden sm:inline">{t.eraserReset}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Contrast / Line threshold slider */}
+          <div className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[#0F3544]/6 dark:bg-white/6">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#1898AA] dark:text-[#6EE0F0] shrink-0" />
+            <span className="text-[11px] font-semibold text-[#0F3544]/80 dark:text-[#F1ECE1]/80 whitespace-nowrap">
+              {t.sensitivityLabel}
+            </span>
+            <input
+              type="range"
+              min={15}
+              max={90}
+              value={sensitivity}
+              onChange={(e) => handleSensitivityChange(Number(e.target.value))}
+              className="flex-1 accent-[#F4B93B] h-1.5 cursor-pointer"
+            />
+            <span className="font-mono-num text-[11px] font-bold w-6 text-right text-[#0F3544] dark:text-[#F1ECE1]">
+              {sensitivity}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

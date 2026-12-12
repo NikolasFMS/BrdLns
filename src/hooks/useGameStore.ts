@@ -1,0 +1,600 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  CompletedRound,
+  DeckMemory,
+  GameSettings,
+  GameState,
+  Language,
+  ScreenId,
+  SheetLayer,
+  ThemeMode,
+} from '../types/game';
+import {
+  createEmptyDeckMemory,
+  drawNextCard,
+  getAvailableWordsForCard,
+  markWordPlayed,
+} from '../utils/deckMemory';
+import { hapticsEngine } from '../utils/haptics';
+import { safeReinstallBroadLinesApp } from '../utils/pwaSafeReinstall';
+import { soundEngine } from '../utils/sound';
+import { useWakeLock } from './useWakeLock';
+
+const GAME_STORAGE_KEY = 'broad_lines_game_state_v2';
+const SETTINGS_STORAGE_KEY = 'broad_lines_settings_v2';
+const DECK_MEMORY_STORAGE_KEY = 'broad_lines_deck_memory_v1';
+const REINSTALL_RESTORE_KEY = 'broad_lines_restore_screen_v1';
+const TOTAL_SHEETS = 25;
+
+const DEFAULT_SETTINGS: GameSettings = {
+  language: 'ru',
+  theme: 'dark',
+  easelMode: 'thumbnail',
+  keepScreenAwake: true,
+  soundEnabled: true,
+  hapticsEnabled: true,
+  surrenderPenalty: true,
+};
+
+function loadDeckMemory(): DeckMemory {
+  try {
+    const raw = localStorage.getItem(DECK_MEMORY_STORAGE_KEY);
+    if (!raw) return createEmptyDeckMemory();
+    const parsed = JSON.parse(raw) as Partial<DeckMemory>;
+    return {
+      usedCardsInPass: Array.isArray(parsed.usedCardsInPass) ? parsed.usedCardsInPass : [],
+      usedWordsByCard:
+        parsed.usedWordsByCard && typeof parsed.usedWordsByCard === 'object'
+          ? parsed.usedWordsByCard
+          : {},
+    };
+  } catch {
+    return createEmptyDeckMemory();
+  }
+}
+
+function createInitialGameState(initialCardId: number): GameState {
+  return {
+    screen: 'HOME',
+    players: ['Игрок 1', 'Игрок 2', 'Игрок 3', 'Игрок 4'],
+    currentCardId: initialCardId,
+    currentWordIndex: null,
+    criticIndex: 0,
+    currentArtistIndex: 1,
+    roundNumber: 1,
+    totalSheets: TOTAL_SHEETS,
+    sheetsRemaining: TOTAL_SHEETS,
+    currentLayers: [],
+    attemptsLeft: 2,
+    score: 0,
+    history: [],
+    lastRoundOutcome: null,
+    hasActiveGame: false,
+  };
+}
+
+function loadSettings(): GameSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function loadGameState(deckMemory: DeckMemory): GameState {
+  const drawn = drawNextCard(deckMemory);
+  try {
+    const raw = localStorage.getItem(GAME_STORAGE_KEY);
+    if (!raw) return createInitialGameState(drawn.cardId);
+    const parsed = JSON.parse(raw) as Partial<GameState>;
+    const fallback = createInitialGameState(drawn.cardId);
+
+    // If reloading via the safe Reinstall button, restore the exact active screen seamlessly
+    let shouldRestoreExactScreen = false;
+    try {
+      if (sessionStorage.getItem(REINSTALL_RESTORE_KEY) === '1') {
+        sessionStorage.removeItem(REINSTALL_RESTORE_KEY);
+        shouldRestoreExactScreen = true;
+      }
+    } catch {
+      // ignore sessionStorage errors
+    }
+
+    const restoredScreen: ScreenId =
+      shouldRestoreExactScreen && parsed.screen
+        ? parsed.screen
+        : parsed.hasActiveGame && parsed.screen !== 'GAME_OVER'
+        ? 'HOME'
+        : fallback.screen;
+
+    return {
+      ...fallback,
+      ...parsed,
+      screen: restoredScreen,
+    };
+  } catch {
+    return createInitialGameState(drawn.cardId);
+  }
+}
+
+function getSavedActiveScreen(): ScreenId {
+  try {
+    const raw = localStorage.getItem(GAME_STORAGE_KEY);
+    if (!raw) return 'CRITIC_PICK';
+    const parsed = JSON.parse(raw) as Partial<GameState>;
+    if (
+      parsed.screen &&
+      parsed.screen !== 'HOME' &&
+      parsed.screen !== 'SETUP' &&
+      parsed.screen !== 'GAME_OVER'
+    ) {
+      return parsed.screen;
+    }
+    return 'CRITIC_PICK';
+  } catch {
+    return 'CRITIC_PICK';
+  }
+}
+
+function getNextArtistIndex(currentArtistIndex: number, criticIndex: number, playerCount: number): number {
+  let next = (currentArtistIndex + 1) % playerCount;
+  if (next === criticIndex) {
+    next = (next + 1) % playerCount;
+  }
+  return next;
+}
+
+export function useGameStore() {
+  const [settings, setSettings] = useState<GameSettings>(loadSettings);
+  const [deckMemory, setDeckMemory] = useState<DeckMemory>(loadDeckMemory);
+  const [game, setGame] = useState<GameState>(() => loadGameState(loadDeckMemory()));
+  const [resumeScreen, setResumeScreen] = useState<ScreenId>(getSavedActiveScreen);
+  const bypassReloadGuardRef = useRef(false);
+
+  // Keep screen awake whenever enabled (ON by default)
+  useWakeLock(settings.keepScreenAwake);
+
+  // Accidental reload / close protection during an active match
+  useEffect(() => {
+    const inActiveMatch =
+      game.hasActiveGame &&
+      game.screen !== 'HOME' &&
+      game.screen !== 'SETUP' &&
+      game.screen !== 'GAME_OVER';
+
+    if (!inActiveMatch) return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (bypassReloadGuardRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [game.hasActiveGame, game.screen]);
+
+  // Sync audio, haptics, theme, and document lang
+  useEffect(() => {
+    soundEngine.enabled = settings.soundEnabled;
+    hapticsEngine.enabled = settings.hapticsEnabled;
+
+    const root = document.documentElement;
+    if (settings.theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    root.lang = settings.language;
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', settings.theme === 'dark' ? '#131A1E' : '#EFEBE2');
+    }
+
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // ignore quota errors
+    }
+  }, [settings]);
+
+  // Persist Deck Memory independently across matches
+  useEffect(() => {
+    try {
+      localStorage.setItem(DECK_MEMORY_STORAGE_KEY, JSON.stringify(deckMemory));
+    } catch {
+      // ignore quota errors
+    }
+  }, [deckMemory]);
+
+  // Persist game state to localStorage
+  useEffect(() => {
+    if (game.hasActiveGame && game.screen !== 'HOME' && game.screen !== 'SETUP') {
+      setResumeScreen(game.screen);
+    }
+    try {
+      const toStore = {
+        ...game,
+        screen: game.screen === 'HOME' && game.hasActiveGame ? resumeScreen : game.screen,
+      };
+      localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(toStore));
+    } catch {
+      // ignore quota errors
+    }
+  }, [game, resumeScreen]);
+
+  const reinstallApp = useCallback(async () => {
+    try {
+      // Flush all current state explicitly before reloading
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+      localStorage.setItem(DECK_MEMORY_STORAGE_KEY, JSON.stringify(deckMemory));
+      const toStore = {
+        ...game,
+        screen: game.screen === 'HOME' && game.hasActiveGame ? resumeScreen : game.screen,
+      };
+      localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(toStore));
+      sessionStorage.setItem(REINSTALL_RESTORE_KEY, '1');
+    } catch {
+      // ignore storage quota errors
+    }
+    bypassReloadGuardRef.current = true;
+    await safeReinstallBroadLinesApp();
+  }, [settings, deckMemory, game, resumeScreen]);
+
+  const updateSettings = useCallback((patch: Partial<GameSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const toggleLanguage = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setSettings((prev) => {
+      const nextLang: Language = prev.language === 'ru' ? 'en' : 'ru';
+      return { ...prev, language: nextLang };
+    });
+  }, []);
+
+  const setTheme = useCallback((theme: ThemeMode) => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setSettings((prev) => ({ ...prev, theme }));
+  }, []);
+
+  const resetDeckMemory = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.commit();
+    setDeckMemory(createEmptyDeckMemory());
+  }, []);
+
+  const goToSetup = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => ({ ...prev, screen: 'SETUP' }));
+  }, []);
+
+  const goHome = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => ({ ...prev, screen: 'HOME' }));
+  }, []);
+
+  const continueActiveGame = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => ({
+      ...prev,
+      screen: prev.hasActiveGame ? resumeScreen : 'SETUP',
+    }));
+  }, [resumeScreen]);
+
+  const startNewGame = useCallback(
+    (rawPlayers: string[]) => {
+      soundEngine.playSuccess();
+      hapticsEngine.commit();
+
+      const cleanedPlayers = rawPlayers.map(
+        (name, idx) =>
+          name.trim() || `${settings.language === 'ru' ? 'Игрок' : 'Player'} ${idx + 1}`
+      );
+
+      // Draw from persistent deck memory so previously seen cards/words do NOT repeat across matches!
+      const { cardId, nextMemory } = drawNextCard(deckMemory);
+      setDeckMemory(nextMemory);
+
+      setGame({
+        screen: 'CRITIC_PICK',
+        players: cleanedPlayers,
+        currentCardId: cardId,
+        currentWordIndex: null,
+        criticIndex: 0,
+        currentArtistIndex: 1 % cleanedPlayers.length,
+        roundNumber: 1,
+        totalSheets: TOTAL_SHEETS,
+        sheetsRemaining: TOTAL_SHEETS,
+        currentLayers: [],
+        attemptsLeft: 2,
+        score: 0,
+        history: [],
+        lastRoundOutcome: null,
+        hasActiveGame: true,
+      });
+    },
+    [settings.language, deckMemory]
+  );
+
+  const pickWordNumber = useCallback((wordIndex: number) => {
+    soundEngine.playTap();
+    hapticsEngine.commit();
+    setGame((prev) => ({
+      ...prev,
+      currentWordIndex: wordIndex,
+      currentArtistIndex: (prev.criticIndex + 1) % prev.players.length,
+      screen: 'PASS_TO_ARTIST',
+    }));
+  }, []);
+
+  const repickWord = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => ({
+      ...prev,
+      currentWordIndex: null,
+      screen: 'CRITIC_PICK',
+    }));
+  }, []);
+
+  /**
+   * Replaces the active secret word on the current card (used from Card Viewer modal).
+   */
+  const replaceCurrentWord = useCallback((newWordIndex: number) => {
+    soundEngine.playTap();
+    hapticsEngine.commit();
+    setGame((prev) => ({
+      ...prev,
+      currentWordIndex: newWordIndex,
+    }));
+  }, []);
+
+  /**
+   * Replaces the current card with a fresh unused card from the deck.
+   * If currently on ARTIST_DRAW, picks an available word index automatically (keeping same slot if free).
+   * If currently on CRITIC_PICK, keeps word hidden for Critic to pick 1-6.
+   */
+  const replaceCurrentCard = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.commit();
+
+    const { cardId: nextCardId, nextMemory } = drawNextCard(deckMemory, game.currentCardId);
+    setDeckMemory(nextMemory);
+
+    setGame((prev) => {
+      if (prev.screen === 'CRITIC_PICK') {
+        return {
+          ...prev,
+          currentCardId: nextCardId,
+          currentWordIndex: null,
+        };
+      }
+
+      const available = getAvailableWordsForCard(nextMemory, nextCardId);
+      const preferred =
+        prev.currentWordIndex !== null && available.includes(prev.currentWordIndex)
+          ? prev.currentWordIndex
+          : available[0] ?? 0;
+
+      return {
+        ...prev,
+        currentCardId: nextCardId,
+        currentWordIndex: preferred,
+      };
+    });
+  }, [deckMemory, game.currentCardId]);
+
+  const artistReady = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => ({
+      ...prev,
+      screen: 'ARTIST_DRAW',
+    }));
+  }, []);
+
+  const commitSheetToEasel = useCallback(
+    (layerData: Omit<SheetLayer, 'id' | 'sheetNumber' | 'artistIndex' | 'artistName'>) => {
+      soundEngine.playSheetSnap();
+      hapticsEngine.snap();
+
+      setGame((prev) => {
+        const sheetNumber = prev.totalSheets - prev.sheetsRemaining + 1;
+        const newLayer: SheetLayer = {
+          ...layerData,
+          id: `r${prev.roundNumber}_s${sheetNumber}_${Date.now()}`,
+          sheetNumber,
+          artistIndex: prev.currentArtistIndex,
+          artistName: prev.players[prev.currentArtistIndex],
+        };
+
+        return {
+          ...prev,
+          currentLayers: [...prev.currentLayers, newLayer],
+          sheetsRemaining: Math.max(0, prev.sheetsRemaining - 1),
+          attemptsLeft: 2,
+          screen: 'EASEL_GUESS',
+        };
+      });
+    },
+    []
+  );
+
+  const toggleAttempt = useCallback((nextAttemptsLeft: number) => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => ({
+      ...prev,
+      attemptsLeft: nextAttemptsLeft,
+    }));
+  }, []);
+
+  const passToNextArtist = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => {
+      if (prev.sheetsRemaining <= 0) return prev;
+      const nextArtist = getNextArtistIndex(
+        prev.currentArtistIndex,
+        prev.criticIndex,
+        prev.players.length
+      );
+      return {
+        ...prev,
+        currentArtistIndex: nextArtist,
+        screen: 'PASS_TO_ARTIST',
+      };
+    });
+  }, []);
+
+  const markGuessed = useCallback(() => {
+    soundEngine.playSuccess();
+    hapticsEngine.success();
+
+    const playedCardId = game.currentCardId;
+    const playedWordIndex = game.currentWordIndex ?? 0;
+    setDeckMemory((prev) => markWordPlayed(prev, playedCardId, playedWordIndex));
+
+    setGame((prev) => {
+      const completed: CompletedRound = {
+        roundNumber: prev.roundNumber,
+        cardId: prev.currentCardId,
+        wordIndex: prev.currentWordIndex ?? 0,
+        criticName: prev.players[prev.criticIndex],
+        guessed: true,
+        sheetsUsed: prev.currentLayers.length,
+        penaltySheet: false,
+        layers: prev.currentLayers,
+      };
+
+      const gameEnded = prev.sheetsRemaining <= 0;
+      return {
+        ...prev,
+        score: prev.score + 1,
+        history: [...prev.history, completed],
+        lastRoundOutcome: 'guessed',
+        hasActiveGame: !gameEnded,
+        screen: 'ROUND_RESULT',
+      };
+    });
+  }, [game.currentCardId, game.currentWordIndex]);
+
+  const surrenderRound = useCallback(() => {
+    soundEngine.playSurrender();
+    hapticsEngine.surrender();
+
+    const playedCardId = game.currentCardId;
+    const playedWordIndex = game.currentWordIndex ?? 0;
+    setDeckMemory((prev) => markWordPlayed(prev, playedCardId, playedWordIndex));
+
+    setGame((prev) => {
+      const applyPenalty = settings.surrenderPenalty && prev.sheetsRemaining > 0;
+      const nextRemaining = applyPenalty
+        ? Math.max(0, prev.sheetsRemaining - 1)
+        : prev.sheetsRemaining;
+
+      const completed: CompletedRound = {
+        roundNumber: prev.roundNumber,
+        cardId: prev.currentCardId,
+        wordIndex: prev.currentWordIndex ?? 0,
+        criticName: prev.players[prev.criticIndex],
+        guessed: false,
+        sheetsUsed: prev.currentLayers.length,
+        penaltySheet: applyPenalty,
+        layers: prev.currentLayers,
+      };
+
+      const gameEnded = nextRemaining <= 0;
+      return {
+        ...prev,
+        sheetsRemaining: nextRemaining,
+        history: [...prev.history, completed],
+        lastRoundOutcome: prev.sheetsRemaining <= 0 ? 'out_of_sheets' : 'surrendered',
+        hasActiveGame: !gameEnded,
+        screen: 'ROUND_RESULT',
+      };
+    });
+  }, [settings.surrenderPenalty, game.currentCardId, game.currentWordIndex]);
+
+  const proceedAfterRound = useCallback(() => {
+    if (game.sheetsRemaining <= 0) {
+      soundEngine.playGameOver();
+      hapticsEngine.success();
+      setGame((prev) => ({
+        ...prev,
+        hasActiveGame: false,
+        screen: 'GAME_OVER',
+      }));
+      return;
+    }
+
+    soundEngine.playTap();
+    hapticsEngine.tap();
+
+    const { cardId: nextCardId, nextMemory } = drawNextCard(deckMemory, game.currentCardId);
+    setDeckMemory(nextMemory);
+
+    setGame((prev) => {
+      const nextCritic = (prev.criticIndex + 1) % prev.players.length;
+      return {
+        ...prev,
+        currentCardId: nextCardId,
+        currentWordIndex: null,
+        criticIndex: nextCritic,
+        currentArtistIndex: (nextCritic + 1) % prev.players.length,
+        roundNumber: prev.roundNumber + 1,
+        currentLayers: [],
+        attemptsLeft: 2,
+        lastRoundOutcome: null,
+        screen: 'CRITIC_PICK',
+      };
+    });
+  }, [deckMemory, game.currentCardId, game.sheetsRemaining]);
+
+  const resetToSetup = useCallback(() => {
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setGame((prev) => ({
+      ...prev,
+      screen: 'SETUP',
+    }));
+  }, []);
+
+  return {
+    settings,
+    deckMemory,
+    game,
+    updateSettings,
+    toggleLanguage,
+    setTheme,
+    resetDeckMemory,
+    reinstallApp,
+    goToSetup,
+    goHome,
+    continueActiveGame,
+    startNewGame,
+    pickWordNumber,
+    repickWord,
+    replaceCurrentWord,
+    replaceCurrentCard,
+    artistReady,
+    commitSheetToEasel,
+    toggleAttempt,
+    passToNextArtist,
+    markGuessed,
+    surrenderRound,
+    proceedAfterRound,
+    resetToSetup,
+  };
+}

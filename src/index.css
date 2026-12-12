@@ -1,0 +1,142 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Oswald', system-ui, sans-serif;
+    --font-sans: 'Manrope', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+}
+
+/* Modern iPhone Dynamic Island / Notch & Home Indicator safe-area helpers */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile cardboard grain overlay using pure inline SVG noise */
+.cardboard-bg {
+  position: relative;
+  background-color: #EFEBE2;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(24, 152, 170, 0.12), transparent 46%),
+    radial-gradient(circle at 86% 88%, rgba(229, 164, 32, 0.11), transparent 42%),
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
+}
+
+.dark .cardboard-bg {
+  background-color: #131A1E;
+  background-image:
+    radial-gradient(circle at 16% 10%, rgba(38, 176, 196, 0.11), transparent 46%),
+    radial-gradient(circle at 88% 92%, rgba(244, 185, 59, 0.08), transparent 44%),
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.065'/%3E%3C/svg%3E");
+}
+
+/* Matte pressed-board card surface */
+.cardboard-panel {
+  background-color: #FBF9F4;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.035'/%3E%3C/svg%3E");
+  border: 1px solid rgba(15, 53, 68, 0.13);
+  box-shadow: 0 2px 10px rgba(15, 53, 68, 0.06);
+}
+
+.dark .cardboard-panel {
+  background-color: #1B252B;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.055'/%3E%3C/svg%3E");
+  border: 1px solid rgba(241, 236, 225, 0.10);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.34);
+}
+
+/* Warm tabletop wooden easel rail */
+.wood-ledge {
+  background: linear-gradient(180deg, #B56E42 0%, #8E4E2A 46%, #6B391D 100%);
+  box-shadow:
+    inset 0 2px 1px rgba(255, 226, 190, 0.35),
+    0 5px 14px rgba(0, 0, 0, 0.32);
+}
+
+.dark .wood-ledge {
+  background: linear-gradient(180deg, #9E5C35 0%, #784122 48%, #542B14 100%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 214, 170, 0.25),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+/* Acrylic transparent sheet sheen */
+.acrylic-sheet {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(243, 248, 250, 0.92) 55%, rgba(235, 245, 248, 0.95) 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(24, 152, 170, 0.22),
+    inset 0 10px 24px rgba(255, 255, 255, 0.65),
+    0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.dark .acrylic-sheet {
+  background: linear-gradient(135deg, rgba(244, 247, 248, 0.96) 0%, rgba(232, 241, 244, 0.94) 52%, rgba(224, 236, 240, 0.96) 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(38, 176, 196, 0.32),
+    inset 0 12px 24px rgba(255, 255, 255, 0.6),
+    0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.canvas-lock {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@keyframes shake-x {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-4px); }
+  85% { transform: translateX(3px); }
+}
+
+.animate-shake {
+  animation: shake-x 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-shake {
+    animation: none;
+  }
+}

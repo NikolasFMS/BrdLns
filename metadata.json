@@ -1,0 +1,6 @@
+{
+  "name": "В общих чертах · Broad Lines",
+  "description": "Кооперативная пати-игра на рисование прозрачными слоями (2 прямые или 1 кривая) в формате Pass-and-Play PWA.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

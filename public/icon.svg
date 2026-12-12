@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#14232B" />
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#26B0C4" stroke-opacity="0.28" stroke-width="6" />
+  <!-- Wooden Easel Frame -->
+  <path d="M138 390L122 442M374 390L390 442" stroke="#A6613A" stroke-width="24" stroke-linecap="round" />
+  <rect x="108" y="348" width="296" height="44" rx="12" fill="#8C4E2C" />
+  <rect x="118" y="356" width="276" height="10" rx="5" fill="#B56D45" fill-opacity="0.65" />
+  <!-- Layered Acrylic Sheets on Easel -->
+  <rect x="136" y="88" width="240" height="264" rx="22" fill="#F4F1E8" stroke="#D8D2C3" stroke-width="6" />
+  <rect x="148" y="100" width="216" height="240" rx="14" fill="#FFFFFF" fill-opacity="0.7" />
+  <!-- Iconic Broad Lines: 2 Straight Lines + 1 Smooth Curve -->
+  <path d="M188 214L256 144L324 214" stroke="#14232B" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M196 294C196 244 316 244 316 294" stroke="#26B0C4" stroke-width="18" stroke-linecap="round" />
+  <!-- Amber-Gold Corner Accent -->
+  <circle cx="340" cy="124" r="14" fill="#F4B93B" />
+</svg>

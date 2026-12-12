@@ -1,0 +1,531 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Clock,
+  Eye,
+  ListOrdered,
+  Minus,
+  Spline,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  DrawingSheetCanvas,
+  type PeekVisualPhase,
+} from '../components/DrawingSheetCanvas';
+import { EaselCanvas } from '../components/EaselCanvas';
+import { PaperPhotoCapture } from '../components/PaperPhotoCapture';
+import { WordCardModal } from '../components/WordCardModal';
+import {
+  getValidationErrorMessage,
+  TRANSLATIONS,
+} from '../i18n/translations';
+import type {
+  DrawMode,
+  EaselDisplayMode,
+  Language,
+  Point,
+  SheetLayer,
+  StraightSegment,
+} from '../types/game';
+import type { ValidationErrorCode } from '../utils/geometry';
+import { hapticsEngine } from '../utils/haptics';
+import { soundEngine } from '../utils/sound';
+
+const PEEK_REVEAL_DELAY_MS = 380; // Sheet dissolves completely + brief blank beat before easel appears
+const PEEK_RETURN_DELAY_MS = 400; // Easel dissolves completely + brief blank beat before sheet returns
+const PEEK_COOLDOWN_MS = 1800; // Pause preventing rapid flicker-peeking
+
+interface ArtistDrawScreenProps {
+  language: Language;
+  easelMode: EaselDisplayMode;
+  artistName: string;
+  cardId: number;
+  secretWord: string;
+  wordNumber: number;
+  usedWordsOnCard: number[];
+  sheetNumber: number;
+  easelLayers: SheetLayer[];
+  onReplaceWord: (wordIndex: number) => void;
+  onReplaceCard: () => void;
+  onPlaceSheet: (layer: Omit<SheetLayer, 'id' | 'sheetNumber' | 'artistIndex' | 'artistName'>) => void;
+}
+
+export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
+  language,
+  easelMode,
+  artistName,
+  cardId,
+  secretWord,
+  wordNumber,
+  usedWordsOnCard,
+  sheetNumber,
+  easelLayers,
+  onReplaceWord,
+  onReplaceCard,
+  onPlaceSheet,
+}) => {
+  const t = TRANSLATIONS[language];
+  const [mode, setMode] = useState<DrawMode>('straight');
+  const [lines, setLines] = useState<StraightSegment[]>([]);
+  const [curve, setCurve] = useState<Point[] | null>(null);
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+
+  // Anti-flicker sequential hold-to-peek state
+  const [peekPhase, setPeekPhase] = useState<PeekVisualPhase>('sheet');
+  const [isHoldingPeek, setIsHoldingPeek] = useState(false);
+  const [peekCooldownActive, setPeekCooldownActive] = useState(false);
+  const peekPhaseTimerRef = useRef<number | null>(null);
+  const peekCooldownTimerRef = useRef<number | null>(null);
+  const isHoldingRef = useRef(false);
+
+  const [showCardModal, setShowCardModal] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const errorTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (errorTimerRef.current) window.clearTimeout(errorTimerRef.current);
+      if (peekPhaseTimerRef.current) window.clearTimeout(peekPhaseTimerRef.current);
+      if (peekCooldownTimerRef.current) window.clearTimeout(peekCooldownTimerRef.current);
+    };
+  }, []);
+
+  const isPaperMode = easelMode === 'paper_photo';
+  const showSeparateThumbnail = (easelMode === 'thumbnail' || isPaperMode) && easelLayers.length > 0;
+  const hasEaselContent = easelLayers.length > 0;
+  const canStartPeek = easelMode === 'hold_peek' && hasEaselContent && !peekCooldownActive;
+
+  const startHoldPeek = useCallback(
+    (e: React.PointerEvent) => {
+      if (!canStartPeek || isHoldingRef.current) return;
+      e.preventDefault();
+      isHoldingRef.current = true;
+      setIsHoldingPeek(true);
+      hapticsEngine.tap();
+
+      if (peekPhaseTimerRef.current) window.clearTimeout(peekPhaseTimerRef.current);
+
+      // Step 1: Dissolve drawing sheet into empty pause
+      setPeekPhase('blank');
+
+      // Step 2: After blank beat (breaks visual persistence), dissolve in the easel
+      peekPhaseTimerRef.current = window.setTimeout(() => {
+        if (isHoldingRef.current) {
+          setPeekPhase('easel');
+        }
+      }, PEEK_REVEAL_DELAY_MS);
+    },
+    [canStartPeek]
+  );
+
+  const endHoldPeek = useCallback(() => {
+    if (!isHoldingRef.current) return;
+    isHoldingRef.current = false;
+    setIsHoldingPeek(false);
+
+    if (peekPhaseTimerRef.current) window.clearTimeout(peekPhaseTimerRef.current);
+
+    // Step 1: Dissolve easel into blank beat
+    setPeekPhase('blank');
+
+    // Start anti-spam cooldown immediately upon release
+    setPeekCooldownActive(true);
+    if (peekCooldownTimerRef.current) window.clearTimeout(peekCooldownTimerRef.current);
+    peekCooldownTimerRef.current = window.setTimeout(() => {
+      setPeekCooldownActive(false);
+    }, PEEK_COOLDOWN_MS);
+
+    // Step 2: After blank delay, gently fade the drawing sheet back in
+    peekPhaseTimerRef.current = window.setTimeout(() => {
+      if (!isHoldingRef.current) {
+        setPeekPhase('sheet');
+      }
+    }, PEEK_RETURN_DELAY_MS);
+  }, []);
+
+  const hasValidDrawing = isPaperMode
+    ? Boolean(photoDataUrl)
+    : (mode === 'straight' && lines.length >= 1) ||
+      (mode === 'curve' && curve !== null && curve.length >= 2);
+
+  const handleModeSwitch = (nextMode: DrawMode) => {
+    if (nextMode === mode) return;
+    soundEngine.playTap();
+    hapticsEngine.tap();
+    setMode(nextMode);
+    setLines([]);
+    setCurve(null);
+    setErrorMsg(null);
+  };
+
+  const handleClear = () => {
+    if (!hasValidDrawing) return;
+    soundEngine.playErase();
+    hapticsEngine.tap();
+    setLines([]);
+    setCurve(null);
+    setPhotoDataUrl(null);
+    setErrorMsg(null);
+  };
+
+  const handleUndoStraight = () => {
+    if (lines.length === 0) return;
+    soundEngine.playErase();
+    hapticsEngine.tap();
+    setLines((prev) => prev.slice(0, -1));
+  };
+
+  const handleValidationError = useCallback(
+    (code: ValidationErrorCode) => {
+      setErrorMsg(getValidationErrorMessage(code, language));
+      if (errorTimerRef.current) window.clearTimeout(errorTimerRef.current);
+      errorTimerRef.current = window.setTimeout(() => {
+        setErrorMsg(null);
+      }, 2400);
+    },
+    [language]
+  );
+
+  const handleCommit = () => {
+    if (!hasValidDrawing) return;
+    if (isPaperMode && photoDataUrl) {
+      onPlaceSheet({ mode: 'photo', photoDataUrl });
+      return;
+    }
+    if (mode === 'straight') {
+      onPlaceSheet({ mode: 'straight', lines });
+    } else if (curve) {
+      onPlaceSheet({ mode: 'curve', curve });
+    }
+  };
+
+  const handleSelectReplacementWord = (idx: number) => {
+    setLines([]);
+    setCurve(null);
+    setPhotoDataUrl(null);
+    onReplaceWord(idx);
+  };
+
+  const handleReplaceCardAction = () => {
+    setLines([]);
+    setCurve(null);
+    setPhotoDataUrl(null);
+    onReplaceCard();
+  };
+
+  return (
+    <section className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-3 sm:px-6 py-2 sm:py-4 flex flex-col lg:grid lg:grid-cols-12 lg:items-center lg:gap-8 justify-between gap-2">
+      {/* Info & Mode Controls Column */}
+      <div className="shrink-0 lg:col-span-5 lg:order-2 flex flex-col gap-2 sm:gap-3">
+        {/* Secret Word Strip + Separate Mini-Easel Thumbnail (in Thumbnail or Paper Photo modes) */}
+        <div className="flex items-stretch gap-2">
+          <div className="flex-1 min-w-0 cardboard-panel rounded-2xl px-3.5 py-2 sm:p-3.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#0F3544]/65 dark:text-[#F1ECE1]/65 font-mono-num">
+                <span className="truncate">{artistName}</span>
+                <span aria-hidden="true">·</span>
+                <span className="shrink-0">
+                  {t.sheetNumber} #{sheetNumber}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1.5 mt-0.5">
+                <span className="font-mono-num text-xs font-bold text-[#1898AA] dark:text-[#6EE0F0] shrink-0">
+                  #{wordNumber}
+                </span>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#0F3544] dark:text-[#F4B93B] truncate">
+                  {secretWord}
+                </h1>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playTap();
+                hapticsEngine.tap();
+                setShowCardModal(true);
+              }}
+              aria-label={t.viewCardWords}
+              className="shrink-0 min-h-[40px] px-2.5 rounded-xl border border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0F3544]/10 dark:hover:bg-white/12 active:scale-95 transition whitespace-nowrap"
+            >
+              <ListOrdered className="w-4 h-4 shrink-0 text-[#1898AA] dark:text-[#6EE0F0]" />
+              <span>{t.viewCardWords}</span>
+            </button>
+          </div>
+
+          {/* Mobile Separate Mini-Easel Thumbnail */}
+          {showSeparateThumbnail && (
+            <div className="lg:hidden shrink-0 w-[68px] sm:w-[76px] flex items-center justify-center">
+              <EaselCanvas layers={easelLayers} compact />
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Separate Mini-Easel Preview Card */}
+        {showSeparateThumbnail && (
+          <div className="hidden lg:flex items-center gap-4 cardboard-panel rounded-2xl p-3">
+            <div className="w-28 shrink-0">
+              <EaselCanvas layers={easelLayers} compact />
+            </div>
+            <div className="space-y-1">
+              <p className="font-display text-base font-bold text-[#0F3544] dark:text-[#F1ECE1]">
+                {t.easelTitle}
+              </p>
+              <p className="text-xs font-mono-num opacity-70">
+                {t.layersOnEasel}: {easelLayers.length}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Digital Drawing Mode Switcher */}
+        {!isPaperMode ? (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0F3544]/8 dark:bg-black/35 border border-[#0F3544]/10 dark:border-white/8">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('straight')}
+                className={`min-h-[40px] px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                  mode === 'straight'
+                    ? 'bg-[#F4B93B] text-[#131A1E] shadow-xs'
+                    : 'text-[#0F3544]/75 dark:text-[#F1ECE1]/70'
+                }`}
+              >
+                <Minus className="w-4 h-4 -rotate-45 shrink-0" />
+                <span>{t.modeStraight}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('curve')}
+                className={`min-h-[40px] px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                  mode === 'curve'
+                    ? 'bg-[#1898AA] text-white shadow-xs'
+                    : 'text-[#0F3544]/75 dark:text-[#F1ECE1]/70'
+                }`}
+              >
+                <Spline className="w-4 h-4 shrink-0" />
+                <span>{t.modeCurve}</span>
+              </button>
+            </div>
+
+            <div className="shrink-0 text-right font-mono-num text-xs font-bold text-[#0F3544]/80 dark:text-[#F1ECE1]/80 px-1 whitespace-nowrap">
+              {mode === 'straight' ? (
+                <span>
+                  {t.linesDrawn}: {lines.length}/2
+                </span>
+              ) : (
+                <span>{curve ? t.curveReady : t.curveEmpty}</span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-[#0F3544]/75 dark:text-[#F1ECE1]/75 px-1 leading-snug">
+            {photoDataUrl ? t.paperPreviewHint : t.paperPhotoHint}
+          </p>
+        )}
+
+        {/* Desktop Action Buttons */}
+        <div className="hidden lg:flex flex-col gap-2.5 pt-1">
+          <div className={`grid gap-2 ${easelMode === 'hold_peek' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {easelMode === 'hold_peek' && (
+              <button
+                type="button"
+                disabled={!canStartPeek && !isHoldingPeek}
+                onPointerDown={startHoldPeek}
+                onPointerUp={endHoldPeek}
+                onPointerLeave={endHoldPeek}
+                onPointerCancel={endHoldPeek}
+                className={`relative overflow-hidden min-h-[46px] px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 border transition select-none whitespace-nowrap ${
+                  !hasEaselContent
+                    ? 'opacity-40 border-[#0F3544]/10 dark:border-white/10 cursor-not-allowed'
+                    : peekCooldownActive
+                    ? 'opacity-65 border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/6 dark:bg-white/6 cursor-not-allowed'
+                    : isHoldingPeek
+                    ? 'bg-[#1898AA] text-white border-[#1898AA]'
+                    : 'border-[#0F3544]/18 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] hover:bg-[#0F3544]/10 dark:hover:bg-white/10'
+                }`}
+              >
+                {peekCooldownActive ? (
+                  <Clock className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Eye className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {!hasEaselContent
+                    ? t.easelEmptyHint
+                    : peekCooldownActive
+                    ? t.peekCooldown
+                    : t.holdToPeekHint}
+                </span>
+                {peekCooldownActive && (
+                  <motion.span
+                    initial={{ scaleX: 1 }}
+                    animate={{ scaleX: 0 }}
+                    transition={{ duration: PEEK_COOLDOWN_MS / 1000, ease: 'linear' }}
+                    className="absolute bottom-0 inset-x-0 h-1 bg-[#1898AA] origin-left"
+                  />
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={!hasValidDrawing}
+              className="min-h-[46px] px-3 rounded-xl border border-[#0F3544]/18 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-[#0F3544]/10 dark:hover:bg-white/10 active:scale-[0.98] transition whitespace-nowrap"
+            >
+              <Trash2 className="w-4 h-4 shrink-0" />
+              <span>{t.clearSheet}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={!hasValidDrawing}
+            onClick={handleCommit}
+            className="w-full min-h-[54px] px-5 rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] disabled:opacity-40 disabled:hover:bg-[#F4B93B] text-[#131A1E] font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition whitespace-nowrap"
+          >
+            <Check className="w-5 h-5 stroke-[2.5] shrink-0" />
+            <span>{t.placeOnEasel}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Center Square Canvas OR Paper Photo Capture Slot */}
+      <div className="flex-1 min-h-0 lg:col-span-7 lg:order-1 flex items-center justify-center relative">
+        <div className="relative w-full max-w-[min(92vw,calc(100dvh-262px))] sm:max-w-[min(86vw,calc(100dvh-276px))] lg:max-w-[min(510px,calc(100dvh-132px))]">
+          {isPaperMode ? (
+            <PaperPhotoCapture
+              language={language}
+              extractedPhotoUrl={photoDataUrl}
+              onPhotoChange={setPhotoDataUrl}
+            />
+          ) : (
+            <DrawingSheetCanvas
+              mode={mode}
+              lines={lines}
+              curve={curve}
+              easelLayers={easelLayers}
+              peekPhase={easelMode === 'hold_peek' ? peekPhase : 'sheet'}
+              peekingBannerText={t.peekingBanner}
+              onLinesChange={setLines}
+              onCurveChange={setCurve}
+              onValidationError={handleValidationError}
+            />
+          )}
+
+          {/* Floating Non-Shifting Validation Error Banner */}
+          <AnimatePresence>
+            {errorMsg && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.16 }}
+                className="absolute top-2.5 inset-x-2.5 z-20 px-3 py-2 rounded-xl bg-[#BE123C] text-white text-xs font-semibold flex items-center gap-2 shadow-lg pointer-events-none"
+                role="alert"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span className="leading-tight">{errorMsg}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      {/* Mobile Bottom Thumb-Zone Action Controls */}
+      <div className="shrink-0 lg:hidden grid grid-cols-12 gap-2 pt-0.5">
+        {/* Undo / Clear */}
+        <button
+          type="button"
+          onClick={!isPaperMode && mode === 'straight' && lines.length === 2 ? handleUndoStraight : handleClear}
+          disabled={!hasValidDrawing}
+          aria-label={!isPaperMode && mode === 'straight' && lines.length === 2 ? t.undoLine : t.clearSheet}
+          className={`${
+            easelMode === 'hold_peek' ? 'col-span-3' : 'col-span-4'
+          } min-h-[50px] px-2 rounded-xl border border-[#0F3544]/16 dark:border-white/14 bg-[#FBF9F4] dark:bg-[#1B252B] text-[#0F3544] dark:text-[#F1ECE1] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-35 active:scale-95 transition whitespace-nowrap`}
+        >
+          {!isPaperMode && mode === 'straight' && lines.length === 2 ? (
+            <>
+              <Undo2 className="w-4 h-4 shrink-0" />
+              <span>{t.undoLine}</span>
+            </>
+          ) : (
+            <>
+              <Trash2 className="w-4 h-4 shrink-0" />
+              <span>{t.clearSheet}</span>
+            </>
+          )}
+        </button>
+
+        {/* Hold to Peek Easel (with deliberate delay & anti-flicker cooldown bar) */}
+        {easelMode === 'hold_peek' && (
+          <button
+            type="button"
+            disabled={!canStartPeek && !isHoldingPeek}
+            onPointerDown={startHoldPeek}
+            onPointerUp={endHoldPeek}
+            onPointerLeave={endHoldPeek}
+            onPointerCancel={endHoldPeek}
+            className={`relative overflow-hidden col-span-4 min-h-[50px] px-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 select-none canvas-lock transition whitespace-nowrap ${
+              !hasEaselContent
+                ? 'border-[#0F3544]/10 dark:border-white/10 opacity-35 cursor-not-allowed'
+                : peekCooldownActive
+                ? 'border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/6 dark:bg-white/6 opacity-60 cursor-not-allowed'
+                : isHoldingPeek
+                ? 'bg-[#1898AA] border-[#1898AA] text-white scale-[0.98]'
+                : 'border-[#1898AA]/35 bg-[#1898AA]/12 text-[#0F3544] dark:text-[#6EE0F0]'
+            }`}
+          >
+            {peekCooldownActive ? (
+              <Clock className="w-4 h-4 shrink-0" />
+            ) : (
+              <Eye className="w-4 h-4 shrink-0" />
+            )}
+            <span>{peekCooldownActive ? t.peekCooldown : t.holdToPeek}</span>
+            {peekCooldownActive && (
+              <motion.span
+                initial={{ scaleX: 1 }}
+                animate={{ scaleX: 0 }}
+                transition={{ duration: PEEK_COOLDOWN_MS / 1000, ease: 'linear' }}
+                className="absolute bottom-0 inset-x-0 h-1 bg-[#1898AA] origin-left"
+              />
+            )}
+          </button>
+        )}
+
+        {/* Place on Easel CTA */}
+        <button
+          type="button"
+          disabled={!hasValidDrawing}
+          onClick={handleCommit}
+          className={`${
+            easelMode === 'hold_peek' ? 'col-span-5' : 'col-span-8'
+          } min-h-[50px] px-3 rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] disabled:opacity-35 text-[#131A1E] font-bold text-sm flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] transition whitespace-nowrap`}
+        >
+          <Check className="w-4 h-4 stroke-[2.75] shrink-0" />
+          <span>{t.placeOnEasel}</span>
+        </button>
+      </div>
+
+      {/* Word Card Viewer & Replacement Modal */}
+      <AnimatePresence>
+        {showCardModal && (
+          <WordCardModal
+            language={language}
+            cardId={cardId}
+            activeWordIndex={wordNumber - 1}
+            usedWordsOnCard={usedWordsOnCard}
+            allowReplace
+            onSelectWord={handleSelectReplacementWord}
+            onReplaceCard={handleReplaceCardAction}
+            onClose={() => setShowCardModal(false)}
+          />
+        )}
+      </AnimatePresence>
+    </section>
+  );
+};
