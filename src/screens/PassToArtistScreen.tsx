@@ -8,7 +8,6 @@ interface PassToArtistScreenProps {
   language: Language;
   artistName: string;
   sheetNumber: number;
-  totalSheets: number;
   layersOnEasel: number;
   onReady: () => void;
 }
@@ -17,7 +16,6 @@ export const PassToArtistScreen: React.FC<PassToArtistScreenProps> = ({
   language,
   artistName,
   sheetNumber,
-  totalSheets,
   layersOnEasel,
   onReady,
 }) => {

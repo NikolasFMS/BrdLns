@@ -7,7 +7,6 @@ import type {
   Language,
   ScreenId,
   SheetLayer,
-  ThemeMode,
 } from '../types/game';
 import {
   createEmptyDeckMemory,
@@ -259,12 +258,6 @@ export function useGameStore() {
     });
   }, []);
 
-  const setTheme = useCallback((theme: ThemeMode) => {
-    soundEngine.playTap();
-    hapticsEngine.tap();
-    setSettings((prev) => ({ ...prev, theme }));
-  }, []);
-
   const resetDeckMemory = useCallback(() => {
     soundEngine.playTap();
     hapticsEngine.commit();
@@ -335,16 +328,6 @@ export function useGameStore() {
       currentWordIndex: wordIndex,
       currentArtistIndex: (prev.criticIndex + 1) % prev.players.length,
       screen: 'PASS_TO_ARTIST',
-    }));
-  }, []);
-
-  const repickWord = useCallback(() => {
-    soundEngine.playTap();
-    hapticsEngine.tap();
-    setGame((prev) => ({
-      ...prev,
-      currentWordIndex: null,
-      screen: 'CRITIC_PICK',
     }));
   }, []);
 
@@ -577,7 +560,6 @@ export function useGameStore() {
     game,
     updateSettings,
     toggleLanguage,
-    setTheme,
     resetDeckMemory,
     reinstallApp,
     goToSetup,
@@ -585,7 +567,6 @@ export function useGameStore() {
     continueActiveGame,
     startNewGame,
     pickWordNumber,
-    repickWord,
     replaceCurrentWord,
     replaceCurrentCard,
     artistReady,

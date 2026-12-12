@@ -158,7 +158,6 @@ export default function App() {
                 language={settings.language}
                 artistName={currentArtistName}
                 sheetNumber={nextSheetNumber}
-                totalSheets={game.totalSheets}
                 layersOnEasel={game.currentLayers.length}
                 onReady={artistReady}
               />

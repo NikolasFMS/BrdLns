@@ -59,7 +59,7 @@ export default defineConfig(() => {
           // Unique cacheId prevents Workbox from touching caches of other apps on the same github.io origin
           cacheId: 'broad-lines-pwa',
           cleanupOutdatedCaches: true,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

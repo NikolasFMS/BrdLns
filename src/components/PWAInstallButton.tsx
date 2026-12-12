@@ -8,10 +8,9 @@ import { soundEngine } from '../utils/sound';
 
 interface PWAInstallButtonProps {
   language: Language;
-  compact?: boolean;
 }
 
-export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ language, compact = false }) => {
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ language }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const t = TRANSLATIONS[language];
@@ -27,9 +26,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ language, co
           hapticsEngine.tap();
           install();
         }}
-        className={`flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[0.98] whitespace-nowrap shrink-0 border border-[#1898AA]/40 bg-[#1898AA]/12 text-[#0F3544] dark:text-[#6EE0F0] hover:bg-[#1898AA]/20 ${
-          compact ? 'min-h-[40px] px-3 text-xs' : 'w-full min-h-[44px] px-4 text-sm'
-        }`}
+        className="w-full min-h-[44px] px-4 text-sm flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[0.98] whitespace-nowrap shrink-0 border border-[#1898AA]/40 bg-[#1898AA]/12 text-[#0F3544] dark:text-[#6EE0F0] hover:bg-[#1898AA]/20"
       >
         <Download className="w-4 h-4 shrink-0" />
         <span>{t.installApp}</span>
@@ -47,9 +44,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ language, co
             hapticsEngine.tap();
             setShowIOSGuide(true);
           }}
-          className={`flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[0.98] whitespace-nowrap shrink-0 border border-[#1898AA]/35 bg-[#1898AA]/10 text-[#0F3544] dark:text-[#6EE0F0] ${
-            compact ? 'min-h-[40px] px-3 text-xs' : 'w-full min-h-[44px] px-4 text-sm'
-          }`}
+          className="w-full min-h-[44px] px-4 text-sm flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[0.98] whitespace-nowrap shrink-0 border border-[#1898AA]/35 bg-[#1898AA]/10 text-[#0F3544] dark:text-[#6EE0F0]"
         >
           <Share className="w-4 h-4 shrink-0" />
           <span>{t.installIOS}</span>
