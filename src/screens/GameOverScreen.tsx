@@ -29,6 +29,7 @@ interface GameOverScreenProps {
 }
 
 const SWIPE_THRESHOLD_PX = 45;
+const CELEBRATION_RAYS = [-70, -42, -14, 14, 42, 70];
 
 export const GameOverScreen: React.FC<GameOverScreenProps> = ({
   language,
@@ -43,20 +44,26 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
   const [swipeDir, setSwipeDir] = useState(1);
   const [replayCount, setReplayCount] = useState<number | null>(null);
   const [displayScore, setDisplayScore] = useState(0);
+  const [scoreSettled, setScoreSettled] = useState(score <= 0);
 
-  // Smooth final score count-up on entry
+  const isHighTier = score >= 6;
+
+  // Smooth final score count-up with crisp landing beat
   useEffect(() => {
     if (score <= 0) {
       setDisplayScore(0);
+      setScoreSettled(true);
       return;
     }
+    setScoreSettled(false);
     let current = 0;
-    const stepMs = Math.max(45, Math.min(110, Math.round(520 / score)));
+    const stepMs = Math.max(45, Math.min(105, Math.round(540 / score)));
     const timer = window.setInterval(() => {
       current += 1;
       setDisplayScore(current);
       if (current >= score) {
         window.clearInterval(timer);
+        setScoreSettled(true);
       }
     }, stepMs);
     return () => window.clearInterval(timer);
@@ -122,35 +129,111 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
 
   return (
     <section className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-4 py-2.5 sm:py-5 flex flex-col lg:grid lg:grid-cols-12 lg:items-center lg:gap-8 justify-between gap-2">
-      {/* Score & Official Rating Tier Card */}
+      {/* Gallery Exhibition Plaque: Choreographed Score & Rating Card */}
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.26 }}
-        className="shrink-0 lg:col-span-6 cardboard-panel rounded-2xl p-3.5 sm:p-6 text-center lg:text-left space-y-2"
+        initial={{ opacity: 0, y: 14, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+        className="relative overflow-hidden shrink-0 lg:col-span-6 cardboard-panel rounded-2xl p-3.5 sm:p-6 text-center lg:text-left space-y-2"
       >
+        {/* Warm golden exhibition sweep across plaque */}
+        <motion.div
+          aria-hidden="true"
+          initial={{ x: '-130%', opacity: isHighTier ? 0.85 : 0.45 }}
+          animate={{ x: '160%', opacity: 0 }}
+          transition={{ duration: 0.9, delay: 0.16, ease: 'easeOut' }}
+          className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-18 bg-gradient-to-r from-transparent via-[#F4B93B]/25 to-transparent"
+        />
+
+        {/* Trophy Header with geometric halo pulse */}
         <div className="flex items-center justify-center lg:justify-start gap-2 text-xs font-mono-num font-bold text-[#1898AA] dark:text-[#6EE0F0]">
-          <Trophy className="w-4 h-4 text-[#F4B93B]" />
+          <span className="relative inline-flex items-center justify-center">
+            {isHighTier && (
+              <motion.span
+                aria-hidden="true"
+                initial={{ scale: 0.7, opacity: 0.75 }}
+                animate={{ scale: 1.9, opacity: 0 }}
+                transition={{ duration: 0.85, delay: 0.2, ease: 'easeOut' }}
+                className="absolute inset-0 rounded-full border border-[#F4B93B]"
+              />
+            )}
+            <motion.span
+              initial={{ scale: 0.6, rotate: -14 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 18, delay: 0.08 }}
+              className="inline-flex"
+            >
+              <Trophy className="w-4 h-4 text-[#F4B93B]" />
+            </motion.span>
+          </span>
           <span>{t.gameOverTitle}</span>
         </div>
 
-        <div className="flex items-baseline justify-center lg:justify-start gap-3">
-          <span className="font-display text-5xl sm:text-6xl font-bold text-[#0F3544] dark:text-[#F4B93B] font-mono-num leading-none">
-            {displayScore}
-          </span>
-          <div className="text-left">
+        {/* Score Count-up & Rating Tier */}
+        <div className="relative flex items-baseline justify-center lg:justify-start gap-3">
+          <div className="relative inline-flex items-center justify-center">
+            {/* Subtle geometric burst behind the score right when count-up settles */}
+            {scoreSettled && score > 0 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center"
+              >
+                {CELEBRATION_RAYS.map((deg, idx) => (
+                  <motion.span
+                    key={deg}
+                    initial={{ opacity: 0, scaleY: 0, rotate: deg }}
+                    animate={{
+                      opacity: [0, isHighTier ? 0.9 : 0.55, 0],
+                      scaleY: [0.3, 1.2, 0.4],
+                      y: [0, -24, -34],
+                    }}
+                    transition={{ duration: 0.72, delay: idx * 0.03, ease: 'easeOut' }}
+                    className="absolute w-0.5 h-3.5 rounded-full bg-[#F4B93B] origin-bottom"
+                  />
+                ))}
+              </div>
+            )}
+
+            <motion.span
+              animate={scoreSettled && score > 0 ? { scale: [1, 1.16, 1] } : undefined}
+              transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+              className="font-display text-5xl sm:text-6xl font-bold text-[#0F3544] dark:text-[#F4B93B] font-mono-num leading-none"
+            >
+              {displayScore}
+            </motion.span>
+          </div>
+
+          <motion.div
+            initial={{ opacity: 0, x: 8 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.3, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="text-left"
+          >
             <div className="text-xs opacity-65 text-[#0F3544] dark:text-[#F1ECE1]">
               {t.finalScoreLabel}
             </div>
-            <div className="font-display text-xl sm:text-2xl font-bold text-[#0F3544] dark:text-[#F1ECE1]">
+            <div className="font-display text-xl sm:text-2xl font-bold text-[#0F3544] dark:text-[#F1ECE1] leading-tight">
               {rating.label}
             </div>
-          </div>
+          </motion.div>
         </div>
 
-        <p className="text-xs sm:text-sm leading-snug text-[#0F3544]/80 dark:text-[#F1ECE1]/80">
+        {/* Animated exhibition plaque divider */}
+        <motion.div
+          initial={{ scaleX: 0, opacity: 0 }}
+          animate={{ scaleX: 1, opacity: 1 }}
+          transition={{ duration: 0.42, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="mx-auto lg:mx-0 w-24 h-[2px] rounded-full bg-gradient-to-r from-[#F4B93B] via-[#1898AA] to-transparent origin-center lg:origin-left"
+        />
+
+        <motion.p
+          initial={{ opacity: 0, y: 5 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.24 }}
+          className="text-xs sm:text-sm leading-snug text-[#0F3544]/80 dark:text-[#F1ECE1]/80"
+        >
           {rating.description}
-        </p>
+        </motion.p>
 
         {/* Desktop Buttons */}
         <div className="hidden lg:grid grid-cols-2 gap-2.5 pt-3">
@@ -174,18 +257,23 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
       </motion.div>
 
       {/* Interactive Swipeable Match Artwork Gallery */}
-      <div className="flex-1 min-h-0 lg:col-span-6 flex flex-col items-center justify-center gap-2">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.32, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+        className="flex-1 min-h-0 lg:col-span-6 flex flex-col items-center justify-center gap-2 perspective-card"
+      >
         {selectedRound ? (
           <>
-            <div className="relative w-full max-w-[min(56vw,calc(100dvh-344px))] sm:max-w-[270px] lg:max-w-[360px] overflow-visible">
+            <div className="relative w-full max-w-[min(56vw,calc(100dvh-348px))] sm:max-w-[270px] lg:max-w-[360px] overflow-visible">
               <AnimatePresence mode="wait" custom={swipeDir}>
                 <motion.div
                   key={selectedRound.roundNumber}
                   custom={swipeDir}
-                  initial={{ opacity: 0, x: swipeDir * 36 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: swipeDir * -36 }}
-                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  initial={{ opacity: 0, x: swipeDir * 36, rotateY: swipeDir * -8 }}
+                  animate={{ opacity: 1, x: 0, rotateY: 0 }}
+                  exit={{ opacity: 0, x: swipeDir * -36, rotateY: swipeDir * 8 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   drag={history.length > 1 ? 'x' : false}
                   dragConstraints={{ left: 0, right: 0 }}
                   dragElastic={0.22}
@@ -301,10 +389,15 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
         ) : (
           <p className="text-sm opacity-65 text-[#0F3544] dark:text-[#F1ECE1]">{t.galleryEmpty}</p>
         )}
-      </div>
+      </motion.div>
 
       {/* Mobile Bottom Actions */}
-      <div className="shrink-0 lg:hidden flex items-center gap-2">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, delay: 0.18 }}
+        className="shrink-0 lg:hidden flex items-center gap-2"
+      >
         <button
           type="button"
           onClick={onHome}
@@ -321,7 +414,7 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
           <RotateCcw className="w-4 h-4 shrink-0" />
           <span>{t.playAgain}</span>
         </button>
-      </div>
+      </motion.div>
     </section>
   );
 };

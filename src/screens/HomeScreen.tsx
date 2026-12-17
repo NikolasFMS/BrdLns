@@ -1,15 +1,18 @@
-import React from 'react';
-import { Play, RotateCcw } from 'lucide-react';
-import { motion } from 'motion/react';
+import React, { useEffect, useState } from 'react';
+import { Play, RotateCcw, Trash2, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { Language } from '../types/game';
+import { hapticsEngine } from '../utils/haptics';
+import { soundEngine } from '../utils/sound';
 
 interface HomeScreenProps {
   language: Language;
   hasActiveGame: boolean;
   onStartNew: () => void;
   onContinue: () => void;
+  onDiscardGame: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -17,8 +20,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   hasActiveGame,
   onStartNew,
   onContinue,
+  onDiscardGame,
 }) => {
   const t = TRANSLATIONS[language];
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (!hasActiveGame) setConfirmDelete(false);
+  }, [hasActiveGame]);
 
   return (
     <section className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-4 sm:px-8 py-4 sm:py-6 flex flex-col lg:grid lg:grid-cols-12 lg:items-center lg:gap-10 justify-between">
@@ -97,14 +106,75 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <div className="shrink-0 lg:col-span-6 w-full max-w-md mx-auto lg:max-w-none space-y-2.5 pt-2">
         <div className="cardboard-panel rounded-2xl p-4 sm:p-5 space-y-2.5">
           {hasActiveGame && (
-            <button
-              type="button"
-              onClick={onContinue}
-              className="w-full min-h-[52px] px-5 rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] text-[#131A1E] font-bold text-base flex items-center justify-center gap-2.5 shadow-md active:scale-[0.98] transition whitespace-nowrap"
-            >
-              <RotateCcw className="w-5 h-5 shrink-0" />
-              <span>{t.continueGame}</span>
-            </button>
+            <AnimatePresence mode="wait" initial={false}>
+              {!confirmDelete ? (
+                <motion.div
+                  key="continue-row"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.14 }}
+                  className="flex items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={onContinue}
+                    className="flex-1 min-w-0 min-h-[52px] px-4 rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] text-[#131A1E] font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-5 h-5 shrink-0" />
+                    <span>{t.continueGame}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      hapticsEngine.tap();
+                      setConfirmDelete(true);
+                    }}
+                    aria-label={t.deleteMatch}
+                    title={t.deleteMatch}
+                    className="shrink-0 min-h-[52px] min-w-[52px] rounded-xl border border-[#DC2626]/35 bg-[#DC2626]/10 text-[#B91C1C] dark:text-[#FB7185] hover:bg-[#DC2626]/18 flex items-center justify-center active:scale-95 transition"
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="confirm-delete-row"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.14 }}
+                  className="flex items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setConfirmDelete(false);
+                    }}
+                    aria-label={t.cancel}
+                    className="shrink-0 min-h-[52px] px-3.5 rounded-xl border border-[#0F3544]/18 dark:border-white/16 text-[#0F3544] dark:text-[#F1ECE1] font-semibold text-sm flex items-center justify-center gap-1.5 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <X className="w-4 h-4 shrink-0" />
+                    <span>{t.cancel}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      onDiscardGame();
+                    }}
+                    className="flex-1 min-w-0 min-h-[52px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition whitespace-nowrap"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span>{t.deleteMatch}</span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
           )}
 
           <button

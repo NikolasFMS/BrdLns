@@ -64,9 +64,9 @@ export const EaselCanvas: React.FC<EaselCanvasProps> = ({
       }
       className={`relative flex flex-col items-center select-none perspective-card ${className}`}
     >
-      {/* Easel top wooden clamp + metallic rivet */}
+      {/* Easel top wooden clamp + metallic rivet (seated cleanly above sheet) */}
       {!compact && (
-        <div className="w-20 h-3 rounded-t-md wood-ledge opacity-95 -mb-0.5 z-10 flex items-center justify-center">
+        <div className="w-20 h-3 rounded-t-md wood-ledge opacity-95 mb-0.5 z-10 flex items-center justify-center">
           <span className="w-5 h-1 rounded-full bg-[#F4B93B]/65 shadow-xs" />
         </div>
       )}
@@ -123,11 +123,11 @@ export const EaselCanvas: React.FC<EaselCanvasProps> = ({
         )}
       </div>
 
-      {/* Wooden tabletop easel bottom shelf & mini legs */}
+      {/* Wooden tabletop easel bottom shelf & mini legs (positioned cleanly beneath the acrylic sheet) */}
       <div
         className={`w-[105%] ${
-          compact ? 'h-3 rounded-md' : 'h-4 rounded-lg'
-        } wood-ledge -mt-1 z-10 relative flex items-center justify-center`}
+          compact ? 'h-3 rounded-md mt-0.5' : 'h-4 rounded-lg mt-1'
+        } wood-ledge z-10 relative flex items-center justify-center`}
       >
         <div className="w-1/2 h-[1.5px] rounded-full bg-white/25" />
       </div>

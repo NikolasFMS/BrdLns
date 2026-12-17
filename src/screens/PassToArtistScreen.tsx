@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EyeOff, Paintbrush } from 'lucide-react';
 import { motion } from 'motion/react';
+import { MatchStatusLine } from '../components/MatchStatusLine';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { Language } from '../types/game';
 import { hapticsEngine } from '../utils/haptics';
@@ -11,6 +12,9 @@ interface PassToArtistScreenProps {
   language: Language;
   artistName: string;
   sheetNumber: number;
+  totalSheets: number;
+  sheetsRemaining: number;
+  score: number;
   layersOnEasel: number;
   onReady: () => void;
 }
@@ -19,6 +23,9 @@ export const PassToArtistScreen: React.FC<PassToArtistScreenProps> = ({
   language,
   artistName,
   sheetNumber,
+  totalSheets,
+  sheetsRemaining,
+  score,
   layersOnEasel,
   onReady,
 }) => {
@@ -82,14 +89,22 @@ export const PassToArtistScreen: React.FC<PassToArtistScreenProps> = ({
 
   return (
     <section className="flex-1 min-h-0 w-full max-w-lg mx-auto px-4 py-4 sm:py-6 flex flex-col justify-between items-center text-center">
-      {/* Top quiet metadata */}
-      <div className="shrink-0 font-mono-num text-xs sm:text-sm font-semibold text-[#1898AA] dark:text-[#6EE0F0]">
-        {t.sheetNumber} #{sheetNumber}
-        {layersOnEasel > 0 && (
-          <>
-            {' '}· {t.layersOnEasel}: {layersOnEasel}
-          </>
-        )}
+      {/* Top quiet match status & sheet indicator */}
+      <div className="shrink-0 flex flex-col items-center gap-1.5">
+        <MatchStatusLine
+          language={language}
+          score={score}
+          sheetsRemaining={sheetsRemaining}
+          totalSheets={totalSheets}
+        />
+        <div className="font-mono-num text-xs font-semibold text-[#1898AA] dark:text-[#6EE0F0]">
+          {t.sheetNumber} {sheetNumber}/{totalSheets}
+          {layersOnEasel > 0 && (
+            <>
+              {' '}· {t.layersOnEasel}: {layersOnEasel}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Central Privacy Handoff Card */}

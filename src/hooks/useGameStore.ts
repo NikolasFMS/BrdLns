@@ -40,6 +40,8 @@ const DEFAULT_SETTINGS: GameSettings = {
   soundEnabled: true,
   hapticsEnabled: true,
   surrenderPenalty: true,
+  defaultTotalSheets: TOTAL_SHEETS,
+  randomFirstCritic: false,
 };
 
 function stripPhotosForLocalStorage(state: GameState): GameState {
@@ -144,16 +146,23 @@ function loadGameState(deckMemory: DeckMemory): GameState {
       // ignore sessionStorage errors
     }
 
+    const isFinishedSavedGame =
+      parsed.screen === 'GAME_OVER' ||
+      (typeof parsed.sheetsRemaining === 'number' && parsed.sheetsRemaining <= 0);
+
+    const restoredHasActiveGame = isFinishedSavedGame ? false : Boolean(parsed.hasActiveGame);
+
     const restoredScreen: ScreenId =
       shouldRestoreExactScreen && parsed.screen
         ? parsed.screen
-        : parsed.hasActiveGame && parsed.screen !== 'GAME_OVER'
+        : restoredHasActiveGame
         ? 'HOME'
         : fallback.screen;
 
     return {
       ...fallback,
       ...parsed,
+      hasActiveGame: restoredHasActiveGame,
       screen: restoredScreen,
     };
   } catch {
@@ -167,9 +176,11 @@ function getSavedActiveScreen(): ScreenId {
     if (!raw) return 'CRITIC_PICK';
     const parsed = JSON.parse(raw) as Partial<GameState>;
     if (
+      parsed.hasActiveGame &&
       parsed.screen &&
       parsed.screen !== 'HOME' &&
       parsed.screen !== 'SETUP' &&
+      parsed.screen !== 'MATCH_CONFIG' &&
       parsed.screen !== 'GAME_OVER'
     ) {
       return parsed.screen;
@@ -232,6 +243,7 @@ export function useGameStore() {
       game.hasActiveGame &&
       game.screen !== 'HOME' &&
       game.screen !== 'SETUP' &&
+      game.screen !== 'MATCH_CONFIG' &&
       game.screen !== 'GAME_OVER';
 
     if (!inActiveMatch) return;
@@ -284,13 +296,25 @@ export function useGameStore() {
 
   // Persist lightweight game state to localStorage (photo blobs live safely in IndexedDB)
   useEffect(() => {
-    if (game.hasActiveGame && game.screen !== 'HOME' && game.screen !== 'SETUP') {
+    const isActivePlayScreen =
+      game.hasActiveGame &&
+      game.screen !== 'HOME' &&
+      game.screen !== 'SETUP' &&
+      game.screen !== 'MATCH_CONFIG' &&
+      game.screen !== 'GAME_OVER';
+
+    if (isActivePlayScreen) {
       setResumeScreen(game.screen);
     }
+
     try {
       const stripped = stripPhotosForLocalStorage({
         ...game,
-        screen: game.screen === 'HOME' && game.hasActiveGame ? resumeScreen : game.screen,
+        screen:
+          (game.screen === 'HOME' || game.screen === 'SETUP' || game.screen === 'MATCH_CONFIG') &&
+          game.hasActiveGame
+            ? resumeScreen
+            : game.screen,
       });
       localStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(stripped));
     } catch {
@@ -338,13 +362,56 @@ export function useGameStore() {
   const goToSetup = useCallback(() => {
     soundEngine.playTap();
     hapticsEngine.tap();
-    setGame((prev) => ({ ...prev, screen: 'SETUP' }));
+    setGame((prev) => ({
+      ...prev,
+      hasActiveGame:
+        prev.screen === 'GAME_OVER' || prev.sheetsRemaining <= 0 ? false : prev.hasActiveGame,
+      screen: 'SETUP',
+    }));
   }, []);
+
+  const goToMatchConfig = useCallback(
+    (rawPlayers: string[]) => {
+      soundEngine.playTap();
+      hapticsEngine.tap();
+      const cleanedPlayers = rawPlayers.map(
+        (name, idx) =>
+          name.trim() || `${settings.language === 'ru' ? 'Игрок' : 'Player'} ${idx + 1}`
+      );
+      setGame((prev) => ({
+        ...prev,
+        players: cleanedPlayers,
+        screen: 'MATCH_CONFIG',
+      }));
+    },
+    [settings.language]
+  );
 
   const goHome = useCallback(() => {
     soundEngine.playTap();
     hapticsEngine.tap();
-    setGame((prev) => ({ ...prev, screen: 'HOME' }));
+    setGame((prev) => {
+      const isMatchFinished =
+        prev.screen === 'GAME_OVER' ||
+        (prev.screen === 'ROUND_RESULT' && prev.sheetsRemaining <= 0) ||
+        !prev.hasActiveGame;
+
+      if (isMatchFinished) {
+        // Exiting from the victory/results screen never saves a resumable game
+        prunePhotoImageCache();
+        pruneUnusedSheetPhotos(new Set()).catch(() => {});
+        return {
+          ...prev,
+          screen: 'HOME',
+          hasActiveGame: false,
+          currentLayers: [],
+          history: [],
+          lastRoundOutcome: null,
+        };
+      }
+
+      return { ...prev, screen: 'HOME' };
+    });
   }, []);
 
   const continueActiveGame = useCallback(() => {
@@ -352,12 +419,36 @@ export function useGameStore() {
     hapticsEngine.tap();
     setGame((prev) => ({
       ...prev,
-      screen: prev.hasActiveGame ? resumeScreen : 'SETUP',
+      screen: prev.hasActiveGame && prev.sheetsRemaining > 0 ? resumeScreen : 'SETUP',
     }));
   }, [resumeScreen]);
 
+  const discardActiveGame = useCallback(() => {
+    soundEngine.playErase();
+    hapticsEngine.commit();
+    prunePhotoImageCache();
+    pruneUnusedSheetPhotos(new Set()).catch(() => {});
+    setResumeScreen('CRITIC_PICK');
+    setGame((prev) => ({
+      ...prev,
+      screen: 'HOME',
+      hasActiveGame: false,
+      currentLayers: [],
+      history: [],
+      lastRoundOutcome: null,
+      score: 0,
+      roundNumber: 1,
+      sheetsRemaining: prev.totalSheets,
+      attemptsLeft: 2,
+      currentWordIndex: null,
+    }));
+  }, []);
+
   const startNewGame = useCallback(
-    (rawPlayers: string[]) => {
+    (
+      rawPlayers?: string[],
+      options?: { totalSheets?: number; randomFirstCritic?: boolean }
+    ) => {
       soundEngine.playSuccess();
       hapticsEngine.commit();
 
@@ -365,10 +456,17 @@ export function useGameStore() {
       prunePhotoImageCache();
       pruneUnusedSheetPhotos(new Set()).catch(() => {});
 
-      const cleanedPlayers = rawPlayers.map(
+      const sourcePlayers = rawPlayers && rawPlayers.length >= 3 ? rawPlayers : game.players;
+      const cleanedPlayers = sourcePlayers.map(
         (name, idx) =>
           name.trim() || `${settings.language === 'ru' ? 'Игрок' : 'Player'} ${idx + 1}`
       );
+
+      const sheetsCount = options?.totalSheets ?? settings.defaultTotalSheets ?? TOTAL_SHEETS;
+      const useRandomCritic = options?.randomFirstCritic ?? settings.randomFirstCritic;
+      const initialCritic = useRandomCritic
+        ? Math.floor(Math.random() * cleanedPlayers.length)
+        : 0;
 
       // Draw from persistent deck memory so previously seen cards/words do NOT repeat across matches!
       const { cardId, nextMemory } = drawNextCard(deckMemory);
@@ -379,11 +477,11 @@ export function useGameStore() {
         players: cleanedPlayers,
         currentCardId: cardId,
         currentWordIndex: null,
-        criticIndex: 0,
-        currentArtistIndex: 1 % cleanedPlayers.length,
+        criticIndex: initialCritic,
+        currentArtistIndex: (initialCritic + 1) % cleanedPlayers.length,
         roundNumber: 1,
-        totalSheets: TOTAL_SHEETS,
-        sheetsRemaining: TOTAL_SHEETS,
+        totalSheets: sheetsCount,
+        sheetsRemaining: sheetsCount,
         currentLayers: [],
         attemptsLeft: 2,
         score: 0,
@@ -392,7 +490,13 @@ export function useGameStore() {
         hasActiveGame: true,
       });
     },
-    [settings.language, deckMemory]
+    [
+      settings.language,
+      settings.defaultTotalSheets,
+      settings.randomFirstCritic,
+      deckMemory,
+      game.players,
+    ]
   );
 
   const pickWordNumber = useCallback((wordIndex: number) => {
@@ -636,6 +740,7 @@ export function useGameStore() {
     hapticsEngine.tap();
     setGame((prev) => ({
       ...prev,
+      hasActiveGame: false,
       screen: 'SETUP',
     }));
   }, []);
@@ -649,8 +754,10 @@ export function useGameStore() {
     resetDeckMemory,
     reinstallApp,
     goToSetup,
+    goToMatchConfig,
     goHome,
     continueActiveGame,
+    discardActiveGame,
     startNewGame,
     pickWordNumber,
     replaceCurrentWord,

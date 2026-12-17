@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Camera,
   Check,
+  ChevronRight,
   Eye,
   LayoutGrid,
   Moon,
@@ -28,6 +30,7 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onResetDeckMemory: () => void;
   onReinstallApp: () => void;
+  onOpenRules: () => void;
   onClose: () => void;
 }
 
@@ -37,6 +40,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
   onResetDeckMemory,
   onReinstallApp,
+  onOpenRules,
   onClose,
 }) => {
   const t = TRANSLATIONS[settings.language];
@@ -111,6 +115,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* Quick access to Rules (moved out of cluttered header) */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playTap();
+              hapticsEngine.tap();
+              onClose();
+              onOpenRules();
+            }}
+            className="w-full min-h-[52px] px-3.5 py-2.5 rounded-xl bg-[#0F3544]/6 dark:bg-white/6 hover:bg-[#0F3544]/10 dark:hover:bg-white/10 border border-[#0F3544]/10 dark:border-white/10 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-lg bg-[#1898AA]/15 text-[#1898AA] dark:text-[#6EE0F0] flex items-center justify-center shrink-0">
+                <BookOpen className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-bold leading-tight">{t.rules}</div>
+                <div className="text-xs opacity-65 leading-snug mt-0.5">{t.rulesOpenDesc}</div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
+          </button>
+
           {/* 3-Way Easel Display & Drawing Mode */}
           <div>
             <p className="text-xs font-semibold opacity-70 mb-2">{t.settingsEaselMode}</p>

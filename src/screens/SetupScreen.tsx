@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Play, Shuffle, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Shuffle, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { Language } from '../types/game';
@@ -10,7 +10,7 @@ interface SetupScreenProps {
   language: Language;
   initialPlayers: string[];
   onBack: () => void;
-  onStart: (players: string[]) => void;
+  onNext: (players: string[]) => void;
 }
 
 const PLAYER_COUNTS = [3, 4, 5, 6, 7, 8] as const;
@@ -19,7 +19,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   language,
   initialPlayers,
   onBack,
-  onStart,
+  onNext,
 }) => {
   const t = TRANSLATIONS[language];
   const [count, setCount] = useState<number>(
@@ -54,7 +54,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       const val = names[idx]?.trim();
       return val || `${t.playerDefault} ${idx + 1}`;
     });
-    onStart(activePlayers);
+    onNext(activePlayers);
   };
 
   return (
@@ -64,19 +64,23 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     >
       {/* Top heading + Player Count Selector */}
       <div className="shrink-0 space-y-2.5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[40px] pr-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F3544]/75 dark:text-[#F1ECE1]/75 hover:opacity-100"
+            className="min-h-[40px] pr-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F3544]/75 dark:text-[#F1ECE1]/75 hover:opacity-100 whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>{t.back}</span>
           </button>
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1898AA] dark:text-[#6EE0F0]">
-            <Users className="w-4 h-4" />
-            <span className="font-mono-num">{count}</span>
-          </span>
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#1898AA] dark:text-[#6EE0F0] whitespace-nowrap">
+            <span className="opacity-75">{t.setupStep}</span>
+            <span aria-hidden="true" className="opacity-40">·</span>
+            <span className="inline-flex items-center gap-1 font-mono-num">
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>{count}</span>
+            </span>
+          </div>
         </div>
 
         <div className="cardboard-panel rounded-2xl p-3.5 sm:p-4">
@@ -150,14 +154,14 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </div>
 
-      {/* Start Match Bottom CTA */}
+      {/* Next Step -> Match Config Bottom CTA */}
       <div className="shrink-0">
         <button
           type="submit"
           className="w-full min-h-[52px] rounded-xl bg-[#F4B93B] hover:bg-[#E7AA28] text-[#131A1E] font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition whitespace-nowrap"
         >
-          <Play className="w-5 h-5 fill-current shrink-0" />
-          <span>{t.startMatch}</span>
+          <span>{t.nextMatchConfig}</span>
+          <ArrowRight className="w-5 h-5 shrink-0" />
         </button>
       </div>
     </form>

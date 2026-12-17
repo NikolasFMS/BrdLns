@@ -6,6 +6,7 @@ export type EaselDisplayMode = 'thumbnail' | 'hold_peek' | 'paper_photo';
 export type ScreenId =
   | 'HOME'
   | 'SETUP'
+  | 'MATCH_CONFIG'
   | 'CRITIC_PICK'
   | 'PASS_TO_ARTIST'
   | 'ARTIST_DRAW'
@@ -61,6 +62,8 @@ export interface GameSettings {
   soundEnabled: boolean;
   hapticsEnabled: boolean;
   surrenderPenalty: boolean; // Official rule: +1 extra sheet discarded on surrender
+  defaultTotalSheets: number; // Default 25 (official), configurable on Match Config screen
+  randomFirstCritic: boolean; // Pick first Art Critic randomly instead of Player 1
 }
 
 export interface GameState {

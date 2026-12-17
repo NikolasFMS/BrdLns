@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  CheckCircle2,
   Download,
   Flag,
   ListOrdered,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { EaselCanvas } from '../components/EaselCanvas';
+import { MatchStatusLine } from '../components/MatchStatusLine';
 import { WordCardModal } from '../components/WordCardModal';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { CompletedRound, Language } from '../types/game';
@@ -24,12 +24,14 @@ interface RoundResultScreenProps {
   word: string;
   usedWordsOnCard: number[];
   outcome: 'guessed' | 'surrendered' | 'out_of_sheets';
+  score: number;
   sheetsRemaining: number;
+  totalSheets: number;
   nextCriticName: string;
   onProceed: () => void;
 }
 
-const VICTORY_RAYS = [-58, -28, 0, 28, 58];
+const VICTORY_RAYS = [-62, -31, 0, 31, 62];
 
 export const RoundResultScreen: React.FC<RoundResultScreenProps> = ({
   language,
@@ -37,7 +39,9 @@ export const RoundResultScreen: React.FC<RoundResultScreenProps> = ({
   word,
   usedWordsOnCard,
   outcome,
+  score,
   sheetsRemaining,
+  totalSheets,
   nextCriticName,
   onProceed,
 }) => {
@@ -83,19 +87,31 @@ export const RoundResultScreen: React.FC<RoundResultScreenProps> = ({
 
   return (
     <section className="flex-1 min-h-0 w-full max-w-4xl mx-auto px-4 py-2.5 sm:py-5 flex flex-col lg:grid lg:grid-cols-12 lg:items-center lg:gap-8 justify-between gap-2.5">
-      {/* Left/Center Final Artwork Thumbnail + Optional Timelapse Overlay */}
+      {/* Left/Center Final Artwork Gallery Presentation + Optional Timelapse Overlay */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.94 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+        initial={{ opacity: 0, scale: 0.92, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 320, damping: 28 }}
         className="flex-1 min-h-0 lg:col-span-6 flex items-center justify-center relative"
       >
-        <div className="relative w-full max-w-[min(72vw,calc(100dvh-318px))] sm:max-w-[320px] lg:max-w-[400px]">
+        <div className="relative w-full max-w-[min(70vw,calc(100dvh-330px))] sm:max-w-[320px] lg:max-w-[400px]">
           <EaselCanvas
             layers={displayedLayers}
             animateLatest={isReplaying}
             playSnapSound={isReplaying}
           />
+
+          {/* Subtle warm gallery sheen sweeping across the winning artwork once on reveal */}
+          {isWin && !isReplaying && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+              <motion.div
+                initial={{ x: '-125%', opacity: 0.7 }}
+                animate={{ x: '150%', opacity: 0 }}
+                transition={{ duration: 0.75, delay: 0.14, ease: 'easeOut' }}
+                className="absolute inset-y-0 w-1/2 -skew-x-18 bg-gradient-to-r from-transparent via-[#F4B93B]/35 to-transparent"
+              />
+            </div>
+          )}
 
           {/* Compact artist & step caption during timelapse replay (zero layout shift) */}
           <AnimatePresence>
@@ -118,39 +134,75 @@ export const RoundResultScreen: React.FC<RoundResultScreenProps> = ({
       </motion.div>
 
       {/* Outcome Card & Next Round CTA */}
-      <div className="shrink-0 lg:col-span-6 flex flex-col gap-2.5">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+        className="shrink-0 lg:col-span-6 flex flex-col gap-2.5"
+      >
         <div className="relative overflow-hidden cardboard-panel rounded-2xl p-3.5 sm:p-5 text-center lg:text-left space-y-2">
-          {/* Restrained geometric line-burst celebration on win */}
+          {/* Restrained geometric ink-ray burst + +1 stamp on win */}
           {isWin && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute top-3 right-4 flex items-center justify-center"
+              className="pointer-events-none absolute top-3.5 right-4 flex items-center justify-center"
             >
               {VICTORY_RAYS.map((deg, idx) => (
                 <motion.span
                   key={deg}
                   initial={{ opacity: 0, scaleY: 0, rotate: deg }}
-                  animate={{ opacity: [0, 0.9, 0], scaleY: [0.3, 1.15, 0.6], y: [0, -10, -16] }}
-                  transition={{ duration: 0.72, delay: 0.06 + idx * 0.04, ease: 'easeOut' }}
+                  animate={{ opacity: [0, 0.95, 0], scaleY: [0.25, 1.25, 0.5], y: [0, -11, -18] }}
+                  transition={{ duration: 0.78, delay: 0.12 + idx * 0.04, ease: 'easeOut' }}
                   className="absolute w-0.5 h-3.5 rounded-full bg-[#F4B93B] origin-bottom"
                 />
               ))}
               <motion.span
-                initial={{ opacity: 0, scale: 0.5, y: 6 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 20, delay: 0.1 }}
-                className="font-mono-num text-sm font-extrabold text-emerald-600 dark:text-emerald-400"
+                initial={{ opacity: 0, scale: 0.4, y: 8 }}
+                animate={{ opacity: 1, scale: [0.4, 1.18, 1], y: 0 }}
+                transition={{ duration: 0.42, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                className="font-mono-num text-base font-extrabold text-emerald-600 dark:text-emerald-400"
               >
                 +1
               </motion.span>
             </div>
           )}
 
+          {/* Animated Status Header */}
           <div className="inline-flex items-center gap-2 text-sm font-bold justify-center lg:justify-start">
             {isWin ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+              <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0 text-emerald-500" aria-hidden="true">
+                <motion.circle
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  initial={{ pathLength: 0, opacity: 0.3 }}
+                  animate={{ pathLength: 1, opacity: 1 }}
+                  transition={{ duration: 0.38, ease: 'easeOut' }}
+                />
+                <motion.path
+                  d="M7.5 12.3 L10.6 15.4 L16.6 9.2"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  initial={{ pathLength: 0 }}
+                  animate={{ pathLength: 1 }}
+                  transition={{ duration: 0.28, delay: 0.2, ease: 'easeOut' }}
+                />
+              </svg>
             ) : (
-              <Flag className="w-5 h-5 text-rose-500 shrink-0" />
+              <motion.span
+                initial={{ x: 0 }}
+                animate={{ x: [0, -3, 3, -1.5, 0] }}
+                transition={{ duration: 0.36, delay: 0.12 }}
+                className="inline-flex"
+              >
+                <Flag className="w-5 h-5 text-rose-500 shrink-0" />
+              </motion.span>
             )}
             <span className={isWin ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
               {isWin
@@ -161,29 +213,52 @@ export const RoundResultScreen: React.FC<RoundResultScreenProps> = ({
             </span>
           </div>
 
-          <div>
+          {/* Staggered Secret Word Reveal with golden brush rule on win */}
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+          >
             <p className="text-xs opacity-65 text-[#0F3544] dark:text-[#F1ECE1]">{t.wordWas}</p>
             <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-wide text-[#0F3544] dark:text-[#F4B93B] break-words leading-tight">
               {word}
             </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-2.5 gap-y-1 text-xs font-mono-num text-[#0F3544]/75 dark:text-[#F1ECE1]/75 pt-0.5">
-            <span>
-              {t.sheetsSpent}: <strong>{round.sheetsUsed + (round.penaltySheet ? 1 : 0)}</strong>
-              {round.penaltySheet ? ' (+1)' : ''}
-            </span>
-            {!isGameOverNext && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {t.nextCritic}: <strong>{nextCriticName}</strong>
-                </span>
-              </>
+            {isWin && (
+              <motion.div
+                initial={{ scaleX: 0, opacity: 0 }}
+                animate={{ scaleX: 1, opacity: 1 }}
+                transition={{ duration: 0.36, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="mt-1.5 mx-auto lg:mx-0 w-20 h-[3px] rounded-full bg-gradient-to-r from-[#F4B93B] to-[#1898AA] origin-center lg:origin-left"
+              />
             )}
+          </motion.div>
+
+          {/* Match Status & Round Summary */}
+          <div className="pt-1.5 border-t border-[#0F3544]/10 dark:border-white/10 space-y-1.5">
+            <MatchStatusLine
+              language={language}
+              score={score}
+              sheetsRemaining={sheetsRemaining}
+              totalSheets={totalSheets}
+              className="lg:justify-start"
+            />
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-2.5 gap-y-0.5 text-xs font-mono-num text-[#0F3544]/75 dark:text-[#F1ECE1]/75">
+              <span>
+                {t.sheetsSpent}: <strong>{round.sheetsUsed + (round.penaltySheet ? 1 : 0)}</strong>
+                {round.penaltySheet ? ' (+1)' : ''}
+              </span>
+              {!isGameOverNext && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {t.nextCritic}: <strong>{nextCriticName}</strong>
+                  </span>
+                </>
+              )}
+            </div>
           </div>
 
-          {/* Utility Row: Replay Timelapse + Card Words + Download PNG (compact icon-friendly on mobile) */}
+          {/* Utility Row: Replay Timelapse + Card Words + Download PNG */}
           <div className="pt-1 flex items-center justify-center lg:justify-start gap-2">
             {canReplay && (
               <button
@@ -255,7 +330,7 @@ export const RoundResultScreen: React.FC<RoundResultScreenProps> = ({
             </>
           )}
         </button>
-      </div>
+      </motion.div>
 
       <AnimatePresence>
         {showCardModal && (

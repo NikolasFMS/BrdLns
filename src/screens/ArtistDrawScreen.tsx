@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   Clock,
   Eye,
@@ -47,9 +48,11 @@ interface ArtistDrawScreenProps {
   wordNumber: number;
   usedWordsOnCard: number[];
   sheetNumber: number;
+  totalSheets: number;
   easelLayers: SheetLayer[];
   onReplaceWord: (wordIndex: number) => void;
   onReplaceCard: () => void;
+  onOpenRules: () => void;
   onPlaceSheet: (layer: Omit<SheetLayer, 'id' | 'sheetNumber' | 'artistIndex' | 'artistName'>) => void;
 }
 
@@ -62,9 +65,11 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
   wordNumber,
   usedWordsOnCard,
   sheetNumber,
+  totalSheets,
   easelLayers,
   onReplaceWord,
   onReplaceCard,
+  onOpenRules,
   onPlaceSheet,
 }) => {
   const t = TRANSLATIONS[language];
@@ -235,7 +240,7 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
                 <span className="truncate">{artistName}</span>
                 <span aria-hidden="true">·</span>
                 <span className="shrink-0">
-                  {t.sheetNumber} #{sheetNumber}
+                  {t.sheetNumber} {sheetNumber}/{totalSheets}
                 </span>
               </div>
               <div className="flex items-baseline gap-1.5 mt-0.5">
@@ -249,20 +254,36 @@ export const ArtistDrawScreen: React.FC<ArtistDrawScreenProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playTap();
-                hapticsEngine.tap();
-                setShowCardModal(true);
-              }}
-              aria-label={t.viewCardWords}
-              title={t.viewCardWords}
-              className="shrink-0 min-h-[40px] min-w-[40px] sm:px-2.5 rounded-xl border border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0F3544]/10 dark:hover:bg-white/12 active:scale-95 transition whitespace-nowrap"
-            >
-              <ListOrdered className="w-4 h-4 shrink-0 text-[#1898AA] dark:text-[#6EE0F0]" />
-              <span className="hidden sm:inline">{t.viewCardWords}</span>
-            </button>
+            <div className="shrink-0 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playTap();
+                  hapticsEngine.tap();
+                  onOpenRules();
+                }}
+                aria-label={t.rules}
+                title={t.rules}
+                className="min-h-[40px] min-w-[40px] rounded-xl border border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] flex items-center justify-center hover:bg-[#0F3544]/10 dark:hover:bg-white/12 active:scale-95 transition"
+              >
+                <BookOpen className="w-4 h-4 shrink-0 text-[#1898AA] dark:text-[#6EE0F0]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playTap();
+                  hapticsEngine.tap();
+                  setShowCardModal(true);
+                }}
+                aria-label={t.viewCardWords}
+                title={t.viewCardWords}
+                className="min-h-[40px] min-w-[40px] sm:px-2.5 rounded-xl border border-[#0F3544]/15 dark:border-white/15 bg-[#0F3544]/5 dark:bg-white/6 text-[#0F3544] dark:text-[#F1ECE1] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#0F3544]/10 dark:hover:bg-white/12 active:scale-95 transition whitespace-nowrap"
+              >
+                <ListOrdered className="w-4 h-4 shrink-0 text-[#1898AA] dark:text-[#6EE0F0]" />
+                <span className="hidden sm:inline">{t.viewCardWords}</span>
+              </button>
+            </div>
           </div>
 
           {/* Mobile Separate Mini-Easel Thumbnail */}
